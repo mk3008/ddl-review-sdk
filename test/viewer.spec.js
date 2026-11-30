@@ -170,12 +170,9 @@ test('embeds the bundled SDK with a host-supplied path and no file picker', asyn
   await page.route('**/host.js', route => route.fulfill({
     contentType: 'application/javascript',
     body: `import {createDdlReviewViewer} from '/sdk.js';
-      const viewer = createDdlReviewViewer(document.querySelector('#sdk'), {openFile:false});
-      viewer.setDDL({sql:'CREATE TABLE entries (id int PRIMARY KEY);', sourceName:'db/schema.sql'});
-      document.body.addEventListener('click', event => {
-        if (event.target.id === 'unmount') viewer.destroy();
-      });
-      document.body.insertAdjacentHTML('beforeend','<button id="unmount">Unmount</button>');`,
+      const viewer = createDdlReviewViewer(document.querySelector('#sdk'), {openFile:false, embedded:true, title:'ER', onClose: () => viewer.destroy()});
+      viewer.setDDL({sql:'CREATE TABLE entries (id INTEGER PRIMARY KEY); ALTER TABLE entries ADD COLUMN label TEXT;', sourceName:'db/schema.sql', dialect:'sqlite'});
+      `,
   }));
   for (const [url, file] of [['sdk.js', 'index.js'], ['sdk.css', 'style.css']]) {
     await page.route('**/' + url, route => route.fulfill({ path: fileURLToPath(new URL(file, bundleDirectory)) }));
@@ -183,8 +180,14 @@ test('embeds the bundled SDK with a host-supplied path and no file picker', asyn
   await page.goto('/embedded');
   await expect(page.getByRole('button', { name: 'ファイルを開く' })).toHaveCount(0);
   await expect(page.locator('.source-name')).toHaveText('db/schema.sql');
+  await expect(page.getByRole('heading', { name: 'ER', exact: true })).toBeVisible();
+  await expect(page.getByRole('status')).toContainText('未反映の ALTER TABLE');
+  await page.getByRole('button', { name: '確認事項 1件' }).click();
+  await page.getByRole('button', { name: '1行' }).click();
+  await expect(page.getByRole('dialog')).toContainText('ADD COLUMN label TEXT');
+  await page.getByRole('button', { name: '閉じる', exact: true }).click();
   await expect(page.locator('.table-title')).toHaveText('entries');
-  await page.getByRole('button', { name: 'Unmount' }).click();
+  await page.getByRole('button', { name: '初期ページに戻る' }).click();
   await expect(page.locator('.table-title')).toHaveCount(0);
 });
 

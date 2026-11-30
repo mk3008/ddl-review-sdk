@@ -1,11 +1,18 @@
 export interface DdlInput {
   sql: string;
   sourceName?: string;
+  dialect?: 'postgresql' | 'sqlite';
 }
 
 export interface ViewerOptions {
   /** Defaults to true. Set false when the host supplies the DDL. */
   openFile?: boolean;
+  /** Title in the viewer header. */
+  title?: string;
+  /** Fill the host container and use its optional theme variables. */
+  embedded?: boolean;
+  /** Adds an accessible header action that calls the host's close handler. */
+  onClose?: () => void;
 }
 
 export interface DdlReviewViewer {

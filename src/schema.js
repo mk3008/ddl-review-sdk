@@ -17,10 +17,24 @@ function* parseStatements(sql) {
   const tokenizer = new SqlTokenizer(sql);
   let position = 0;
   let number = 0;
+  let triggerBody = false;
   for (let segment; (segment = tokenizer.readNextStatement(position));) {
     position = segment.nextPosition;
     if (!segment.lexemes.length) continue;
     number++;
+    const words = segment.lexemes.map(token => token.value.toLowerCase());
+    // SQLite trigger bodies use semicolons between commands. Their closing END
+    // is a separate segment, unlike a CASE expression at the end of a command.
+    if (triggerBody) {
+      if (words.length === 1 && words[0] === 'end') triggerBody = false;
+      continue;
+    }
+    if (/^create (?:(?:temp|temporary) )?trigger(?: |$)/.test(words.join(' '))) {
+      triggerBody = words.includes('begin');
+      continue;
+    }
+    if (/^create (?:or replace )?(?:temp |temporary )?view(?: |$)/.test(words.join(' '))) continue;
+    const alter = words[0] === 'alter table';
     const start = segment.statementStart;
     const replacements = [];
     for (const token of segment.lexemes) {
@@ -48,10 +62,15 @@ function* parseStatements(sql) {
       if (depth !== 0) throw new SchemaError('parentheses');
       statement = SqlParser.parse(normalized);
     } catch (error) {
+      if (alter) {
+        yield { statement: null, source };
+        continue;
+      }
       throw new SchemaError('statementError', [source.line, number, error instanceof SchemaError ? error : error.message], error);
     }
     yield { statement, source };
   }
+  if (triggerBody) throw new SchemaError('unsupportedStatement');
 }
 
 function readMetadata(statement, diagnose) {
@@ -65,10 +84,15 @@ function readMetadata(statement, diagnose) {
   try {
     const parsed = JSON.parse(text);
     const result = {};
+    const compatible = ['localName', 'comment', 'subsystem', 'sample'].some(field => has(parsed, field));
+    if (!compatible) return { comment: text };
     for (const field of ['localName', 'comment', 'subsystem']) {
       if (!has(parsed, field)) continue;
       if (typeof parsed[field] === 'string') result[field] = parsed[field].trim();
-      else diagnose('badCommentField', field);
+      else {
+        diagnose('badCommentField', field);
+        return { comment: text };
+      }
     }
     if (has(parsed, 'sample')) result.sample = parsed.sample;
     return result;
@@ -109,7 +133,7 @@ function addConstraint(table, constraint, names, source, diagnose) {
   }
 }
 
-function createTable(statement, source, diagnose) {
+function createTable(statement, source, diagnose, dialect) {
   const parts = tableParts([...(statement.namespaces ?? []), statement.tableName.name]);
   const name = parts.at(-1);
   const table = {
@@ -122,7 +146,7 @@ function createTable(statement, source, diagnose) {
   for (const entry of statement.columns ?? []) {
     if (table.columns.has(entry.name.name)) throw new SchemaError('lineError', [source.line, new SchemaError('duplicateColumn', [entry.name.name])]);
     table.columns.set(entry.name.name, {
-      name: entry.name.name, type: formatter.format(entry.dataType).formattedSql,
+      name: entry.name.name, type: entry.dataType ? formatter.format(entry.dataType).formattedSql : '',
       nullable: true, primary: false, foreign: false, meta: {}, source,
     });
   }
@@ -132,17 +156,33 @@ function createTable(statement, source, diagnose) {
   for (const constraint of statement.tableConstraints) {
     addConstraint(table, constraint, (constraint.columns ?? []).map(identifier), source, diagnose);
   }
+  if (dialect === 'sqlite' && table.primaryKey.length) {
+    const options = statement.tableOptions?.value ?? '';
+    const strict = /(?:^|,)\s*(?:STRICT|WITHOUT ROWID)\s*(?:,|$)/i.test(options);
+    for (const entry of statement.columns) {
+      const column = table.columns.get(entry.name.name);
+      if (!column.primary) continue;
+      const descendingInline = entry.constraints.some(c => c.kind === 'primary-key') &&
+        entry.constraints.some(c => c.kind === 'raw' && /^desc$/i.test(c.rawClause?.value));
+      const rowidAlias = table.primaryKey.length === 1 && /^integer$/i.test(column.type) && !descendingInline;
+      column.nullable = !(strict || rowidAlias || entry.constraints.some(c => c.kind === 'not-null'));
+    }
+  }
   return table;
 }
 
-export function parseSchema(sql) {
+export function parseSchema(sql, { dialect = 'postgresql' } = {}) {
   const tables = new Map();
   const diagnostics = [];
   const diagnose = (key, source, ...values) => diagnostics.push({ key, values, source });
   for (const { statement, source } of parseStatements(sql)) {
+    if (statement === null) {
+      diagnose('alterTable', source);
+      continue;
+    }
     if (statement instanceof CreateSchemaStatement) continue;
     if (statement instanceof CreateTableQuery) {
-      const table = createTable(statement, source, diagnose);
+      const table = createTable(statement, source, diagnose, dialect);
       if (!tables.has(table.id)) tables.set(table.id, table);
       else if (!statement.ifNotExists) throw new SchemaError('lineError', [source.line, new SchemaError('duplicateTable', [table.displayName])]);
       continue;
@@ -163,8 +203,10 @@ export function parseSchema(sql) {
     if (statement instanceof AlterTableStatement) {
       const parts = qualified(statement.table);
       const table = tables.get(keyOf(parts));
-      if (!table || statement.actions.some(action => !(action instanceof AlterTableAddConstraint))) {
-        throw new SchemaError('lineError', [source.line, new SchemaError('alterTable')]);
+      if (!table || statement.actions.some(action => !(action instanceof AlterTableAddConstraint)
+        || action.constraint.kind === 'raw')) {
+        diagnose('alterTable', source);
+        continue;
       }
       for (const { constraint, notValid } of statement.actions) {
         if (notValid) diagnose('notValid', source, table.displayName);

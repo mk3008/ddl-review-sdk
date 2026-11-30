@@ -381,3 +381,27 @@
   color: var(--ink);
   color-scheme: light;
 }
+
+.ddl-review.embedded {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+.ddl-review.embedded .page-header {
+  flex: none;
+  min-height: var(--ddl-header-height, var(--header-height));
+  background: var(--ddl-header-background, #fff);
+  color: var(--ddl-header-color, var(--ink));
+  border-bottom: 1px solid var(--line);
+}
+.ddl-review.embedded .page-header button {
+  color: inherit;
+  background: transparent;
+  border-color: transparent;
+}
+.ddl-review.embedded .page-header button:hover { background: var(--blue-soft); }
+.ddl-review.embedded .source-name { color: var(--muted); }
+.ddl-review.embedded .workspace { flex: 1; min-height: 0; }
+.ddl-review.embedded .sidebar { max-height: 100%; }
+.ddl-review.embedded .graph { height: 100%; }
+.ddl-review.embedded .viewport { flex: 1; height: auto; min-height: 0; }

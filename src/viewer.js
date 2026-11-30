@@ -73,7 +73,7 @@ function labelIconButton(control, label) {
   control.title = label;
 }
 
-export function createDdlReviewViewer(root, { openFile = true } = {}) {
+export function createDdlReviewViewer(root, { openFile = true, title: headingTitle = 'DDL Review', embedded = false, onClose } = {}) {
   let locale = 'ja';
   const t = (key, ...values) => translate(locale, key, ...values);
   const translations = [];
@@ -94,8 +94,9 @@ export function createDdlReviewViewer(root, { openFile = true } = {}) {
   const action = (key, handler) => localized(button('', handler), key);
   const iconAction = (icon, key, handler, attrs) => localized(iconButton(icon, '', handler, attrs), key, 'icon');
   const prefix = `ddl-${++instance}`;
-  const shell = element('section', { class: 'ddl-review', 'aria-label': 'DDL Review' });
-  const title = element('h1', {}, 'DDL Review');
+  const shell = element('section', { class: 'ddl-review', 'aria-label': headingTitle });
+  const title = element('h1', {}, headingTitle);
+  shell.classList.toggle('embedded', embedded);
   const sourceName = element('span', { class: 'source-name' });
   const heading = element('header', { class: 'page-header' },
     element('div', { class: 'heading-text' }, title, sourceName),
@@ -185,6 +186,7 @@ export function createDdlReviewViewer(root, { openFile = true } = {}) {
   const ddlButton = iconAction(icons.fileCode, 'showDdl', () => showSource({ line: 1, text: currentSource }), { disabled: '' });
   const diagnosticsButton = iconButton(icons.triangleAlert, t('issueCount', 0), showDiagnostics, { hidden: '' });
   const headerActions = element('div', { class: 'header-actions' }, diagnosticsButton, ddlButton);
+  if (onClose) headerActions.append(iconAction(icons.close, 'goBack', onClose));
   if (openFile) {
     const file = element('input', { type: 'file', accept: '.sql,.ddl,text/plain,application/sql', hidden: '' });
     const choose = iconAction(icons.folderOpen, 'openFile', () => file.click(), { class: 'primary' });
@@ -239,12 +241,12 @@ export function createDdlReviewViewer(root, { openFile = true } = {}) {
     status.hidden = false;
   }
 
-  function setDDL({ sql, sourceName: name = '' }) {
+  function setDDL({ sql, sourceName: name = '', dialect }) {
     if (destroyed) throw new Error('This viewer has been destroyed.');
     generation++;
     let next;
     try {
-      next = parseSchema(sql.replace(/^\uFEFF/, ''));
+      next = parseSchema(sql.replace(/^\uFEFF/, ''), { dialect });
     } catch (error) {
       reportError(error);
       throw error;
@@ -317,6 +319,10 @@ export function createDdlReviewViewer(root, { openFile = true } = {}) {
 
   function render() {
     clearDrag();
+    if (!currentError) {
+      status.hidden = !model?.diagnostics.some(item => item.key === 'alterTable');
+      if (!status.hidden) status.textContent = t('partialSchema');
+    }
     groups.setAttribute('aria-pressed', scope === 'group');
     all.setAttribute('aria-pressed', scope === 'all');
     groups.disabled = !model;
@@ -537,7 +543,7 @@ export function createDdlReviewViewer(root, { openFile = true } = {}) {
     if (item.meta.comment) body.append(element('p', {}, item.meta.comment));
     const info = element('dl');
     if (own(item.meta, 'sample')) info.append(element('dt', {}, t('sample')), element('dd', {}, sample(item.meta.sample)));
-    if (column) info.append(element('dt', {}, t('dataType')), element('dd', {}, `${column.type} · ${column.nullable ? t('nullable') : 'NOT NULL'}`));
+    if (column) info.append(element('dt', {}, t('dataType')), element('dd', {}, `${column.type || '—'} · ${column.nullable ? t('nullable') : 'NOT NULL'}`));
     if (info.childElementCount) body.append(info);
     const tail = svg('svg', { class: 'popover-tail', viewBox: '0 0 10 16', 'aria-hidden': 'true', focusable: 'false' });
     tail.append(svg('path', { d: 'M 10 0 L 1 8 L 10 16' }));

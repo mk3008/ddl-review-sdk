@@ -28,7 +28,7 @@ COMMENT ON COLUMN booking.rooms.id IS
 
 `localName` はテーブル・列の表示名、`comment` は説明、`sample` は任意のJSON値です。`subsystem` はテーブルの所属を設定します。現地語名が空の場合は物理名を表示します。通常のテキストコメントも説明欄に表示します。
 
-`CREATE TABLE` の列・テーブル制約、`ALTER TABLE … ADD CONSTRAINT`、`COMMENT ON TABLE/COLUMN`、通常の列を対象にした無条件の一意インデックスに対応しています。スキーマ省略時は `public` として扱います。マイグレーション履歴を再現する場合は、適用済みの構造を表すDDLを用意してください。対応外の文や構文エラーは読み込み時に報告し、未解決の参照は「確認事項」に表示します。
+`CREATE TABLE` の列・テーブル制約、`ALTER TABLE … ADD CONSTRAINT`、`COMMENT ON TABLE/COLUMN`、通常の列を対象にした無条件の一意インデックスに対応しています。スキーマ省略時は `public` として扱います。マイグレーション履歴を再現する場合は、適用済みの構造を表すDDLを用意してください。ビューとトリガは関係図から除外します。未対応の ALTER TABLE がある場合は警告を表示します。その他の対応外の文や構文エラーは読み込み時に報告し、未解決の参照は「確認事項」に表示します。
 
 多重度は外部キーのNULL可否と一意性から求めます。参照先の行に必ず子が存在することを外部キーは保証しないため、子の下限は0です。複合外部キーは制約単位で一本にまとめます。
 
@@ -40,11 +40,13 @@ SDKを固定コミットからビルドし、`npm pack` で作成したパッケ
 import { createDdlReviewViewer } from 'ddl-review-sdk';
 import 'ddl-review-sdk/style.css';
 
-const viewer = createDdlReviewViewer(document.querySelector('#schema'), { openFile: false });
+const viewer = createDdlReviewViewer(document.querySelector('#schema'), { openFile: false, embedded: true, title: 'ER' });
 viewer.setDDL({ sql: ddlText, sourceName: configuredPath });
 ```
 
-`openFile` の既定値は `true` です。画面を破棄するときは `viewer.destroy()` を呼びます。
+SQLite/D1の適用後DDLを渡す場合は、`setDDL` の入力に `dialect: 'sqlite'` を指定します。
+
+`openFile` の既定値は `true` です。`embedded: true` は高さのあるホスト領域に収まり、ヘッダーの色は `--ddl-header-background` と `--ddl-header-color` で指定できます。`onClose` を渡すとヘッダーからホストの戻る操作を呼べます。画面を破棄するときは `viewer.destroy()` を呼びます。
 
 ## 開発
 

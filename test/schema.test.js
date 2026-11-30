@@ -56,3 +56,42 @@ test('warns about malformed comments and incomplete reference data', () => {
   assert.throws(() => parseSchema('create table t (i int); drop table t;'), /範囲外/);
   assert.throws(() => parseSchema('create table t ('), /行 1/);
 });
+
+test('ignores a SQLite trigger body and views, then reports skipped ALTER statements by line', () => {
+  const schema = parseSchema(`CREATE TABLE t (id INTEGER PRIMARY KEY);
+CREATE TRIGGER sample AFTER INSERT ON t BEGIN
+  SELECT CASE WHEN NEW.id > 0 THEN 1 END;
+  SELECT NEW.id;
+END;
+CREATE VIEW report AS SELECT id FROM t;
+ALTER TABLE t ADD COLUMN status TEXT CHECK (status IN ('new', 'done'));
+ALTER TABLE t ADD COLUMN title TEXT;
+CREATE TABLE next_table (id INTEGER PRIMARY KEY);`, { dialect: 'sqlite' });
+  assert.equal(schema.tables.size, 2);
+  assert.deepEqual(schema.diagnostics.map(({ key, source }) => [key, source.line]),
+    [['alterTable', 7], ['alterTable', 8]]);
+});
+
+test('uses the whole comment when JSON metadata has no supported keys or a bad field type', () => {
+  for (const note of ['Simple note', '{broken', '{}', '{"name":"Other"}', '{"localName":"Name","comment":4}']) {
+    const schema = parseSchema(`CREATE TABLE t (id INTEGER);
+COMMENT ON TABLE t IS '${note}';
+COMMENT ON COLUMN t.id IS '${note}';`);
+    const [table] = schema.tables.values();
+    assert.deepEqual(table.meta, { comment: note });
+    assert.deepEqual(table.columns.get('id').meta, { comment: note });
+  }
+});
+
+test('honors SQLite rowid aliases, STRICT and WITHOUT ROWID when deriving nullable primary keys', () => {
+  const sql = `
+CREATE TABLE parent (id TEXT PRIMARY KEY);
+CREATE TABLE optional_child (id TEXT PRIMARY KEY REFERENCES parent(id));
+CREATE TABLE rowid_child (id INTEGER PRIMARY KEY REFERENCES parent(id));
+CREATE TABLE descending_child (id INTEGER PRIMARY KEY DESC REFERENCES parent(id));
+CREATE TABLE strict_child (id TEXT PRIMARY KEY REFERENCES parent(id)) STRICT;
+CREATE TABLE indexed_child (id TEXT PRIMARY KEY REFERENCES parent(id)) WITHOUT ROWID;
+CREATE TABLE typeless (value);`;
+  const { edges } = parseSchema(sql, { dialect: 'sqlite' });
+  assert.deepEqual(edges.map(edge => edge.toMultiplicity), ['0..1', '1', '0..1', '1', '1']);
+});
