@@ -168,3 +168,45 @@ test('lays out coarse tables first and drags cards and the canvas independently'
   await room.getByRole('button', { name: '客室名', exact: true }).click();
   await expect(page.locator('.popover strong')).toHaveText('客室名');
 });
+
+test('keeps a dragged card in view as the canvas opens beyond its top and right edges', async ({ page }) => {
+  await page.goto('/');
+  await expect(page).toHaveTitle('DDL Review');
+  await expect(page.getByRole('heading', { name: 'DDL Review', exact: true })).toBeVisible();
+  const header = await page.locator('.page-header').boundingBox();
+  expect(header.height).toBeLessThanOrEqual(44);
+  await page.getByRole('button', { name: 'すべて', exact: true }).click();
+
+  const room = page.locator('.table-card').filter({
+    has: page.getByRole('button', { name: '客室', exact: true }),
+  });
+  const canvas = page.getByRole('region', { name: '関係図キャンバス' });
+  const frame = await canvas.boundingBox();
+  const stage = page.locator('.graph-stage');
+  const translation = () => stage.evaluate(node => {
+    const transform = new DOMMatrix(getComputedStyle(node).transform);
+    return { x: transform.e, y: transform.f };
+  });
+
+  for (const edge of ['top', 'right']) {
+    const initial = await translation();
+    const title = await room.locator('.table-title').boundingBox();
+    await page.mouse.move(title.x + 22, title.y + 12);
+    await page.mouse.down();
+    await page.mouse.move(edge === 'top' ? title.x + 22 : frame.x + frame.width - 2,
+      edge === 'top' ? frame.y - 8 : title.y + 85, { steps: 6 });
+    if (edge === 'top') {
+      await expect.poll(async () => (await translation()).y).toBeGreaterThan(initial.y + 18);
+    } else {
+      await expect.poll(async () => (await translation()).x).toBeLessThan(initial.x - 18);
+    }
+    const position = await room.boundingBox();
+    expect(position.y).toBeGreaterThanOrEqual(frame.y);
+    expect(position.x + position.width).toBeLessThanOrEqual(frame.x + frame.width);
+    await page.mouse.up();
+    const settled = await translation();
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    expect(await translation()).toEqual(settled);
+  }
+  await expect(page.locator('.popover')).toHaveCount(0);
+});

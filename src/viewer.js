@@ -4,10 +4,31 @@ import { icons } from './icons.js';
 import './style.css';
 
 const SVG = 'http://www.w3.org/2000/svg';
+const dragMargin = 4;
+const edgeZone = 36;
+const edgeSpeed = 0.45;
 let instance = 0;
 const own = (object, field) => Object.hasOwn(object, field);
 const sample = value => typeof value === 'string' ? value : JSON.stringify(value);
 const fold = value => value.normalize('NFKC').toLowerCase();
+const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
+
+function edgeVelocity(pointer, start, end) {
+  const zone = Math.min(edgeZone, (end - start) / 3);
+  if (zone <= 0) return 0;
+  const position = clamp(pointer, start, end);
+  if (position < start + zone) return edgeSpeed * (start + zone - position) / zone;
+  if (position > end - zone) return -edgeSpeed * (position - end + zone) / zone;
+  return 0;
+}
+
+function keepWithinCanvas(desired, cardSize, canvasSize, grabOffset) {
+  if (cardSize + dragMargin * 2 <= canvasSize) {
+    return clamp(desired, dragMargin, canvasSize - cardSize - dragMargin);
+  }
+  // A card larger than the viewport can still be moved from its grabbed point.
+  return clamp(desired, dragMargin - grabOffset, canvasSize - dragMargin - grabOffset);
+}
 
 function element(tag, attrs = {}, ...children) {
   const node = document.createElement(tag);
@@ -53,8 +74,8 @@ function labelIconButton(control, label) {
 
 export function createDdlReviewViewer(root, { openFile = true } = {}) {
   const prefix = `ddl-${++instance}`;
-  const shell = element('section', { class: 'ddl-review', 'aria-label': 'DDLレビュー' });
-  const title = element('h1', {}, 'DDLレビュー');
+  const shell = element('section', { class: 'ddl-review', 'aria-label': 'DDL Review' });
+  const title = element('h1', {}, 'DDL Review');
   const sourceName = element('span', { class: 'source-name' });
   const heading = element('header', { class: 'page-header' },
     element('div', { class: 'heading-text' }, title, sourceName),
@@ -176,6 +197,7 @@ export function createDdlReviewViewer(root, { openFile = true } = {}) {
     model = next;
     currentSource = sql;
     sourceName.textContent = name;
+    sourceName.title = name;
     const names = new Map();
     for (const table of model.tables.values()) {
       const key = table.meta.subsystem ?? '';
@@ -237,6 +259,7 @@ export function createDdlReviewViewer(root, { openFile = true } = {}) {
   }
 
   function render() {
+    clearDrag();
     groups.setAttribute('aria-pressed', scope === 'group');
     all.setAttribute('aria-pressed', scope === 'all');
     groups.disabled = !model;
@@ -289,7 +312,7 @@ export function createDdlReviewViewer(root, { openFile = true } = {}) {
   function drawEdges() {
     const canvas = svg('svg', { class: 'edges', width: layout.width, height: layout.height, 'aria-hidden': 'true' });
     const defs = svg('defs');
-    for (const [suffix, color] of [['normal', '#7187aa'], ['active', '#2563eb']]) {
+    for (const [suffix, color] of [['normal', '#7187aa'], ['active', 'var(--blue-emphasis)']]) {
       const marker = svg('marker', {
         id: `${prefix}-${suffix}`, viewBox: '0 0 8 8', refX: 8, refY: 4,
         markerWidth: 7, markerHeight: 7, orient: 'auto',
@@ -563,18 +586,30 @@ export function createDdlReviewViewer(root, { openFile = true } = {}) {
 
   let drag = null;
   let draggedPointer = null;
+  let edgeFrame = 0;
+
   canvas.addEventListener('pointerdown', event => {
     draggedPointer = null;
     if (!model || !event.isPrimary || event.button !== 0 || event.target.closest('.column-toggle')) return;
     const card = event.target.closest('.table-card');
     const id = card?.dataset.table;
     const origin = id ? layout.nodes.get(id) : pan;
-    drag = { pointerId: event.pointerId, id, origin: { ...origin }, x: event.clientX, y: event.clientY, moved: false };
+    const frame = canvas.getBoundingClientRect();
+    drag = {
+      pointerId: event.pointerId, id, origin: { ...origin }, originPan: { ...pan },
+      startX: event.clientX, startY: event.clientY, x: event.clientX, y: event.clientY,
+      grabX: event.clientX - frame.left - (pan.x + origin.x * zoom),
+      grabY: event.clientY - frame.top - (pan.y + origin.y * zoom),
+      moved: false, lastFrame: null,
+    };
   });
+
   canvas.addEventListener('pointermove', event => {
     if (!drag || drag.pointerId !== event.pointerId) return;
-    const dx = event.clientX - drag.x;
-    const dy = event.clientY - drag.y;
+    drag.x = event.clientX;
+    drag.y = event.clientY;
+    const dx = drag.x - drag.startX;
+    const dy = drag.y - drag.startY;
     if (!drag.moved) {
       if (Math.hypot(dx, dy) < 5) return;
       drag.moved = true;
@@ -586,21 +621,56 @@ export function createDdlReviewViewer(root, { openFile = true } = {}) {
       applyView();
       return;
     }
-    const { id, origin } = drag;
-    const position = { x: origin.x + dx / zoom, y: origin.y + dy / zoom };
+    moveDraggedCard(canvas.getBoundingClientRect());
+    if (!edgeFrame) edgeFrame = requestAnimationFrame(panAtEdge);
+  });
+
+  function moveDraggedCard(frame) {
+    const { id, origin, originPan, x, y, startX, startY, grabX, grabY } = drag;
+    const screenX = keepWithinCanvas(origin.x * zoom + originPan.x + x - startX,
+      cardWidth * zoom, frame.width, grabX);
+    const screenY = keepWithinCanvas(origin.y * zoom + originPan.y + y - startY,
+      cards.get(id).metrics.height * zoom, frame.height, grabY);
+    const position = { x: (screenX - pan.x) / zoom, y: (screenY - pan.y) / zoom };
     placements.set(id, position);
     layout.nodes.set(id, position);
     const node = cardNodes.get(id);
     node.style.left = position.x + 'px';
     node.style.top = position.y + 'px';
     stage.firstElementChild.replaceWith(drawEdges());
-    positionPopup();
-  });
-  function stopDrag(event) {
-    if (!drag || drag.pointerId !== event.pointerId) return;
-    if (drag.moved) draggedPointer = event.pointerId;
+    applyView();
+  }
+
+  function panAtEdge(now) {
+    edgeFrame = 0;
+    if (!drag?.id) return;
+    const frame = canvas.getBoundingClientRect();
+    const vx = edgeVelocity(drag.x, frame.left, frame.right);
+    const vy = edgeVelocity(drag.y, frame.top, frame.bottom);
+    if (!vx && !vy) {
+      drag.lastFrame = null;
+      return;
+    }
+    const elapsed = drag.lastFrame === null ? 16 : Math.min(32, now - drag.lastFrame);
+    drag.lastFrame = now;
+    pan = { x: pan.x + vx * elapsed, y: pan.y + vy * elapsed };
+    moveDraggedCard(frame);
+    edgeFrame = requestAnimationFrame(panAtEdge);
+  }
+
+  function clearDrag() {
+    if (!drag) return;
+    const { pointerId, moved } = drag;
     drag = null;
+    if (moved) draggedPointer = pointerId;
+    cancelAnimationFrame(edgeFrame);
+    edgeFrame = 0;
     canvas.classList.remove('dragging');
+    if (canvas.hasPointerCapture(pointerId)) canvas.releasePointerCapture(pointerId);
+  }
+
+  function stopDrag(event) {
+    if (drag?.pointerId === event.pointerId) clearDrag();
   }
   for (const name of ['pointerup', 'pointercancel', 'lostpointercapture', 'pointerleave']) {
     canvas.addEventListener(name, event => {
@@ -642,6 +712,7 @@ export function createDdlReviewViewer(root, { openFile = true } = {}) {
     setDDL,
     destroy() {
       destroyed = true;
+      clearDrag();
       resized.disconnect();
       shell.remove();
     },
