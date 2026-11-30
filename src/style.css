@@ -342,3 +342,10 @@
   .ddl-review .legend { display: none; }
   .ddl-review .header-actions { max-width: 55%; }
 }
+
+.ddl-review .locale-setting { margin-bottom: 9px; }
+.ddl-review .locale-setting select {
+  background: #fff;
+  color: var(--ink);
+  color-scheme: light;
+}

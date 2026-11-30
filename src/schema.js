@@ -4,6 +4,8 @@ import {
   SqlTokenizer, TokenType,
 } from 'rawsql-ts';
 
+import { SchemaError } from './messages.js';
+
 const formatter = new SqlFormatter();
 const identifier = value => typeof value === 'string' ? value : value.name ?? value.value;
 const qualified = name => [...(name.namespaces ?? []).map(identifier), identifier(name.name)];
@@ -43,10 +45,10 @@ function* parseStatements(sql) {
         if (type === TokenType.OpenParen) depth++;
         if (type === TokenType.CloseParen && --depth < 0) break;
       }
-      if (depth !== 0) throw new Error('括弧が閉じていません。');
+      if (depth !== 0) throw new SchemaError('parentheses');
       statement = SqlParser.parse(normalized);
     } catch (error) {
-      throw new Error(`行 ${source.line}（文 ${number}）: ${error.message}`, { cause: error });
+      throw new SchemaError('statementError', [source.line, number, error instanceof SchemaError ? error : error.message], error);
     }
     yield { statement, source };
   }
@@ -55,7 +57,7 @@ function* parseStatements(sql) {
 function readMetadata(statement, diagnose) {
   if (statement.comment === null) return {};
   if (!statement.comment.isStringLiteral) {
-    diagnose('文字列以外のコメントは表示できません。');
+    diagnose('nonString');
     return {};
   }
   const text = statement.comment.value.replaceAll("''", "'");
@@ -66,19 +68,19 @@ function readMetadata(statement, diagnose) {
     for (const field of ['localName', 'comment', 'subsystem']) {
       if (!has(parsed, field)) continue;
       if (typeof parsed[field] === 'string') result[field] = parsed[field].trim();
-      else diagnose(`コメントの ${field} は文字列で指定してください。`);
+      else diagnose('badCommentField', field);
     }
     if (has(parsed, 'sample')) result.sample = parsed.sample;
     return result;
   } catch {
-    diagnose('JSONコメントを読み取れません。元のコメントを表示します。');
+    diagnose('badComment');
     return { comment: text };
   }
 }
 
 function addConstraint(table, constraint, names, source, diagnose) {
   if (names.some(name => !table.columns.has(name))) {
-    diagnose(`${table.displayName} に制約対象の列がありません。`, source);
+    diagnose('noConstraintColumn', source, table.displayName);
     return;
   }
   switch (constraint.kind) {
@@ -102,7 +104,7 @@ function addConstraint(table, constraint, names, source, diagnose) {
       table.foreign.push({ names, reference: constraint.reference, source });
       break;
     case 'raw':
-      diagnose(`${table.displayName} の制約に解析対象外の定義があります。`, source);
+      diagnose('unknownConstraint', source, table.displayName);
       break;
   }
 }
@@ -116,9 +118,9 @@ function createTable(statement, source, diagnose) {
     ).join('.'),
     columns: new Map(), primaryKey: [], unique: [], foreign: [], meta: {}, source,
   };
-  if (statement.asSelectQuery) diagnose(`${table.displayName} の AS SELECT から生成される列は解析対象外です。`, source);
+  if (statement.asSelectQuery) diagnose('selectColumns', source, table.displayName);
   for (const entry of statement.columns ?? []) {
-    if (table.columns.has(entry.name.name)) throw new Error(`行 ${source.line}: 列 ${entry.name.name} が重複しています。`);
+    if (table.columns.has(entry.name.name)) throw new SchemaError('lineError', [source.line, new SchemaError('duplicateColumn', [entry.name.name])]);
     table.columns.set(entry.name.name, {
       name: entry.name.name, type: formatter.format(entry.dataType).formattedSql,
       nullable: true, primary: false, foreign: false, meta: {}, source,
@@ -136,13 +138,13 @@ function createTable(statement, source, diagnose) {
 export function parseSchema(sql) {
   const tables = new Map();
   const diagnostics = [];
-  const diagnose = (message, source) => diagnostics.push({ message, source });
+  const diagnose = (key, source, ...values) => diagnostics.push({ key, values, source });
   for (const { statement, source } of parseStatements(sql)) {
     if (statement instanceof CreateSchemaStatement) continue;
     if (statement instanceof CreateTableQuery) {
       const table = createTable(statement, source, diagnose);
       if (!tables.has(table.id)) tables.set(table.id, table);
-      else if (!statement.ifNotExists) throw new Error(`行 ${source.line}: テーブル ${table.displayName} が重複しています。`);
+      else if (!statement.ifNotExists) throw new SchemaError('lineError', [source.line, new SchemaError('duplicateTable', [table.displayName])]);
       continue;
     }
     if (statement instanceof CommentOnStatement) {
@@ -151,10 +153,10 @@ export function parseSchema(sql) {
       const table = tables.get(keyOf(parts));
       const target = column === null ? table : table?.columns.get(column);
       if (!target) {
-        diagnose(`コメントの対象 ${qualified(statement.target).join('.')} がありません。`, source);
+        diagnose('noCommentTarget', source, qualified(statement.target).join('.'));
         continue;
       }
-      target.meta = readMetadata(statement, message => diagnose(message, source));
+      target.meta = readMetadata(statement, (key, ...values) => diagnose(key, source, ...values));
       target.commentSource = source;
       continue;
     }
@@ -162,10 +164,10 @@ export function parseSchema(sql) {
       const parts = qualified(statement.table);
       const table = tables.get(keyOf(parts));
       if (!table || statement.actions.some(action => !(action instanceof AlterTableAddConstraint))) {
-        throw new Error(`行 ${source.line}: ALTER TABLE は、読み込んだテーブルへの ADD CONSTRAINT に対応しています。`);
+        throw new SchemaError('lineError', [source.line, new SchemaError('alterTable')]);
       }
       for (const { constraint, notValid } of statement.actions) {
-        if (notValid) diagnose(`${table.displayName} の制約は NOT VALID です。`, source);
+        if (notValid) diagnose('notValid', source, table.displayName);
         addConstraint(table, constraint, (constraint.columns ?? []).map(identifier), source, diagnose);
       }
       continue;
@@ -175,7 +177,7 @@ export function parseSchema(sql) {
       const table = tables.get(keyOf(qualified(statement.tableName)));
       if (!table || statement.columns.some(({ expression, collation, operatorClass }) =>
         !(expression instanceof ColumnReference) || collation || operatorClass)) {
-        diagnose('一意インデックスから列の一意性を判定できません。', source);
+        diagnose('unknownUniqueness', source);
         if (table) table.uniquenessIncomplete = true;
         continue;
       }
@@ -183,9 +185,9 @@ export function parseSchema(sql) {
       addConstraint(table, { kind: 'unique' }, columns, source, diagnose);
       continue;
     }
-    throw new Error(`行 ${source.line}: 対応範囲外のSQL文です。`);
+    throw new SchemaError('lineError', [source.line, new SchemaError('unsupportedStatement')]);
   }
-  if (!tables.size) throw new Error('CREATE TABLE が見つかりません。');
+  if (!tables.size) throw new SchemaError('noCreateTable');
 
   const edges = [];
   for (const table of tables.values()) {
@@ -194,7 +196,7 @@ export function parseSchema(sql) {
       const target = tables.get(keyOf(targetParts));
       const targetNames = reference.columns?.map(identifier) ?? target?.primaryKey ?? [];
       if (!target || names.length !== targetNames.length || targetNames.some(name => !target.columns.has(name))) {
-        diagnose(`${table.displayName} の外部キーの参照先 ${targetParts.join('.')} を解決できません。`, source);
+        diagnose('unresolvedFk', source, table.displayName, targetParts.join('.'));
         continue;
       }
       const unique = [table.primaryKey, ...table.unique].some(columns =>

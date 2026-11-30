@@ -1,6 +1,7 @@
 import { parseSchema } from './schema.js';
 import { arrange, cardMetrics, cardWidth, connectionPath } from './layout.js';
 import { icons } from './icons.js';
+import { SchemaError, translate } from './messages.js';
 import './style.css';
 
 const SVG = 'http://www.w3.org/2000/svg';
@@ -73,6 +74,25 @@ function labelIconButton(control, label) {
 }
 
 export function createDdlReviewViewer(root, { openFile = true } = {}) {
+  let locale = 'ja';
+  const t = (key, ...values) => translate(locale, key, ...values);
+  const translations = [];
+  function localized(node, key, field = 'textContent') {
+    const update = () => {
+      const label = t(key);
+      if (field === 'icon') labelIconButton(node, label);
+      else if (field === 'textContent') node.textContent = label;
+      else node.setAttribute(field, label);
+    };
+    translations.push(update);
+    update();
+    return node;
+  }
+
+  const text = (tag, key, attrs) => localized(element(tag, attrs), key);
+  const label = (node, key) => localized(node, key, 'aria-label');
+  const action = (key, handler) => localized(button('', handler), key);
+  const iconAction = (icon, key, handler, attrs) => localized(iconButton(icon, '', handler, attrs), key, 'icon');
   const prefix = `ddl-${++instance}`;
   const shell = element('section', { class: 'ddl-review', 'aria-label': 'DDL Review' });
   const title = element('h1', {}, 'DDL Review');
@@ -81,47 +101,53 @@ export function createDdlReviewViewer(root, { openFile = true } = {}) {
     element('div', { class: 'heading-text' }, title, sourceName),
   );
   const status = element('p', { class: 'status', role: 'status', hidden: '' });
-  const sidebar = element('aside', { class: 'sidebar', 'aria-label': 'テーブル一覧' });
+  const sidebar = label(element('aside', { class: 'sidebar' }), 'tableList');
   const list = element('div', { class: 'table-list' });
   const count = element('span', { class: 'muted' });
-  const search = element('input', {
-    type: 'search', placeholder: '現地語名・物理名で絞り込み', 'aria-label': 'テーブルを絞り込む',
-  });
+  const search = label(element('input', { type: 'search' }), 'filterTables');
+  localized(search, 'filterNames', 'placeholder');
   const group = element('select', { id: prefix + '-group' });
   const groupFilter = element('div', { class: 'group-filter' },
-    element('label', { for: group.id }, 'サブシステム'), group,
+    text('label', 'subsystem', { for: group.id }), group,
   );
   const viewport = element('div', { class: 'viewport' });
-  const canvas = element('div', { class: 'graph-canvas', tabindex: '0', role: 'region', 'aria-label': '関係図キャンバス' });
+  const canvas = label(element('div', { class: 'graph-canvas', tabindex: '0', role: 'region' }), 'canvas');
   const stage = element('div', { class: 'graph-stage' });
   const popup = element('div', { class: 'popup-layer' });
-  const main = element('section', { class: 'graph', 'aria-label': '関係図' });
-  const all = button('すべて', () => setScope('all'));
-  const groups = button('サブシステム', () => setScope('group'));
-  const local = button('現地語名', () => setLanguage('local'));
-  const physical = button('物理名', () => setLanguage('physical'));
+  const main = label(element('section', { class: 'graph' }), 'graph');
+  const all = action('all', () => setScope('all'));
+  const groups = action('subsystem', () => setScope('group'));
+  const local = action('localName', () => setLanguage('local'));
+  const physical = action('physicalName', () => setLanguage('physical'));
   const external = element('input', { type: 'checkbox', checked: '' });
-  const externalSetting = element('label', { class: 'external-setting' }, external, '範囲外の参照先');
+  const externalSetting = element('label', { class: 'external-setting' }, external, text('span', 'outside'));
+  const localeSelect = element('select', { id: prefix + '-locale' },
+    element('option', { value: 'ja', lang: 'ja' }, '日本語'),
+    element('option', { value: 'en', lang: 'en' }, 'English'),
+  );
   const settings = element('details', { class: 'viewer-settings' },
-    element('summary', {}, glyph(icons.settings), element('span', {}, '設定'), glyph(icons.chevronDown)),
+    element('summary', {}, glyph(icons.settings), text('span', 'settings'), glyph(icons.chevronDown)),
     element('div', { class: 'settings-body' },
-      element('span', { class: 'filter-label' }, '名前の表示'),
-      element('div', { class: 'seg', 'aria-label': '名前の表示' }, local, physical),
+      element('div', { class: 'locale-setting' },
+        text('label', 'uiLanguage', { class: 'filter-label', for: localeSelect.id }), localeSelect,
+      ),
+      text('span', 'displayedNames', { class: 'filter-label' }),
+      label(element('div', { class: 'seg' }, local, physical), 'displayedNames'),
       externalSetting,
     ),
   );
-  const zoomValue = element('span', { class: 'muted', 'aria-label': '拡大率' });
+  const zoomValue = label(element('span', { class: 'muted' }), 'zoom');
   const zoomBar = element('div', { class: 'zoom-bar' },
-    iconButton(icons.minus, '縮小', () => zoomBy(1 / 1.2)),
+    iconAction(icons.minus, 'zoomOut', () => zoomBy(1 / 1.2)),
     zoomValue,
-    iconButton(icons.plus, '拡大', () => zoomBy(1.2)),
-    iconButton(icons.maximize, '全体表示', () => fit()),
+    iconAction(icons.plus, 'zoomIn', () => zoomBy(1.2)),
+    iconAction(icons.maximize, 'fit', () => fit()),
   );
-  const legend = element('div', { class: 'legend' }, '参照先 → FK　　0..1 任意の1件　 1 必須の1件　 0..N 0件以上　　破線：範囲外');
+  const legend = text('div', 'legend', { class: 'legend' });
   const dialog = element('dialog', { class: 'source-dialog', 'aria-labelledby': prefix + '-dialog-title' });
   const dialogTitle = element('h2', { id: prefix + '-dialog-title' });
   const dialogBody = element('div', { class: 'dialog-body' });
-  dialog.append(element('header', {}, dialogTitle, iconButton(icons.close, '閉じる', () => dialog.close())), dialogBody);
+  dialog.append(element('header', {}, dialogTitle, iconAction(icons.close, 'close', () => dialog.close())), dialogBody);
 
   let model = null;
   let options = [];
@@ -142,12 +168,12 @@ export function createDdlReviewViewer(root, { openFile = true } = {}) {
   const rowNodes = new Map();
   let openedFromList = false;
 
-  const ddlButton = iconButton(icons.fileCode, 'DDLを表示', () => showSource({ line: 1, text: currentSource }), { disabled: '' });
-  const diagnosticsButton = iconButton(icons.triangleAlert, '確認事項 0件', showDiagnostics, { hidden: '' });
-  const actions = element('div', { class: 'header-actions' }, diagnosticsButton, ddlButton);
+  const ddlButton = iconAction(icons.fileCode, 'showDdl', () => showSource({ line: 1, text: currentSource }), { disabled: '' });
+  const diagnosticsButton = iconButton(icons.triangleAlert, t('issueCount', 0), showDiagnostics, { hidden: '' });
+  const headerActions = element('div', { class: 'header-actions' }, diagnosticsButton, ddlButton);
   if (openFile) {
     const file = element('input', { type: 'file', accept: '.sql,.ddl,text/plain,application/sql', hidden: '' });
-    const choose = iconButton(icons.folderOpen, 'ファイルを開く', () => file.click(), { class: 'primary' });
+    const choose = iconAction(icons.folderOpen, 'openFile', () => file.click(), { class: 'primary' });
     file.addEventListener('change', async () => {
       const picked = file.files[0];
       file.value = '';
@@ -161,14 +187,14 @@ export function createDdlReviewViewer(root, { openFile = true } = {}) {
         reportError(error);
       }
     });
-    actions.prepend(choose, file);
+    headerActions.prepend(choose, file);
   }
-  heading.append(actions);
+  heading.append(headerActions);
   sidebar.append(
-    element('span', { class: 'filter-label' }, '表示範囲'),
-    element('div', { class: 'seg', 'aria-label': '表示範囲' }, groups, all),
+    text('span', 'scope', { class: 'filter-label' }),
+    label(element('div', { class: 'seg' }, groups, all), 'scope'),
     groupFilter,
-    element('div', { class: 'list-heading' }, element('h2', {}, 'テーブル'), count),
+    element('div', { class: 'list-heading' }, text('h2', 'tables'), count),
     search,
     list,
     settings,
@@ -179,8 +205,11 @@ export function createDdlReviewViewer(root, { openFile = true } = {}) {
   shell.append(heading, status, element('div', { class: 'workspace' }, sidebar, main), dialog);
   root.replaceChildren(shell);
 
+  let currentError = null;
   function reportError(error) {
-    status.textContent = model ? `${error.message} 前回の図を表示しています。` : error.message;
+    currentError = error;
+    const message = error instanceof SchemaError ? error.text(locale) : error.message;
+    status.textContent = model ? message + ' ' + t('previousDiagram') : message;
     status.hidden = false;
   }
 
@@ -204,16 +233,17 @@ export function createDdlReviewViewer(root, { openFile = true } = {}) {
       names.set(key, (names.get(key) ?? 0) + 1);
     }
     options = [...names.keys()].sort((a, b) => (a === '' ? 1 : b === '' ? -1 : a.localeCompare(b)));
-    group.replaceChildren(...options.map(name => element('option', { value: name }, name || '未分類')));
+    group.replaceChildren(...options.map(name => element('option', { value: name }, name || t('unassigned'))));
     scope = options.some(Boolean) ? 'group' : 'all';
     search.value = '';
     selected = null;
     folded.clear();
     placements.clear();
     status.hidden = true;
+    currentError = null;
     ddlButton.disabled = false;
     diagnosticsButton.hidden = !model.diagnostics.length;
-    labelIconButton(diagnosticsButton, `確認事項 ${model.diagnostics.length}件`);
+    labelIconButton(diagnosticsButton, t('issueCount', model.diagnostics.length));
     render();
     fit(0.75);
   }
@@ -248,14 +278,14 @@ export function createDdlReviewViewer(root, { openFile = true } = {}) {
     const visible = baseTables().filter(table =>
       [table.displayName, table.meta.localName ?? ''].some(name => fold(name).includes(term)),
     );
-    count.textContent = `${visible.length}件`;
+    count.textContent = t('resultCount', visible.length);
     list.replaceChildren(...visible.map(table => button(display(table), () => {
       select({ id: table.id }, true);
     }, {
       class: 'table-entry', title: table.displayName, 'data-table': table.id,
       'aria-current': String(table.id === selected?.id),
     })));
-    if (!visible.length && model) list.append(element('p', { class: 'muted' }, '該当するテーブルがありません。'));
+    if (!visible.length && model) list.append(element('p', { class: 'muted' }, t('noMatches')));
   }
 
   function render() {
@@ -271,7 +301,7 @@ export function createDdlReviewViewer(root, { openFile = true } = {}) {
     legend.hidden = !model;
     renderList();
     if (!model) {
-      stage.replaceChildren(element('p', { class: 'empty' }, openFile ? 'SQLファイルを開いて関係図を表示できます。' : 'DDLを読み込むと関係図が表示されます。'));
+      stage.replaceChildren(element('p', { class: 'empty' }, t(openFile ? 'noFile' : 'noDdl')));
       return;
     }
 
@@ -376,7 +406,7 @@ export function createDdlReviewViewer(root, { openFile = true } = {}) {
       const tableButton = button(name, () => select({ id }), { class: 'table-title', title: table.displayName });
       const expanded = !folded.has(id);
       const rowId = `${prefix}-rows-${index++}`;
-      const toggle = iconButton(icons.chevronDown, `${name}の列を${expanded ? '折りたたむ' : '展開する'}`, () => {
+      const toggle = iconButton(icons.chevronDown, t(expanded ? 'collapse' : 'expand', name), () => {
         if (expanded) folded.add(id);
         else folded.delete(id);
         if (expanded && selected?.id === id && selected.column !== undefined) selected = null;
@@ -385,10 +415,10 @@ export function createDdlReviewViewer(root, { openFile = true } = {}) {
       }, {
         class: 'column-toggle', 'aria-expanded': String(expanded), 'aria-controls': rowId,
       });
-      const tag = element('span', { class: 'tag' }, card.external ? table.meta.subsystem || '未分類' : 'TABLE');
+      const tag = element('span', { class: 'tag' }, card.external ? table.meta.subsystem || t('unassigned') : 'TABLE');
       node.append(element('header', {}, tableButton, tag, toggle));
       if (card.hasSample) node.append(element('div', { class: 'table-sample', title: sample(table.meta.sample) },
-        element('b', {}, '例 '), sample(table.meta.sample),
+        element('b', {}, t('samplePrefix')), sample(table.meta.sample),
       ));
       const rows = element('div', { id: rowId });
       const renderedRows = new Map();
@@ -407,7 +437,7 @@ export function createDdlReviewViewer(root, { openFile = true } = {}) {
         renderedRows.set(key, row);
       }
       node.append(rows);
-      if (card.external) node.append(element('div', { class: 'boundary-info' }, '範囲外・関係列のみ'));
+      if (card.external) node.append(element('div', { class: 'boundary-info' }, t('outsideColumns')));
       stage.append(node);
       cardNodes.set(id, node);
       rowNodes.set(id, renderedRows);
@@ -466,21 +496,21 @@ export function createDdlReviewViewer(root, { openFile = true } = {}) {
     const table = model.tables.get(selected.id);
     const column = table.columns.get(selected.column);
     const item = column ?? table;
-    const card = element('section', { class: 'popover', 'aria-label': '詳細' });
+    const card = element('section', { class: 'popover', 'aria-label': t('details') });
     const body = element('div', { class: 'popover-body' });
     const primary = display(item);
     const secondary = language === 'physical' ? item.meta.localName : column?.name ?? table.displayName;
     body.append(element('header', {},
       element('strong', {}, primary),
-      iconButton(icons.close, '説明を閉じる', () => closePopup(true), { class: 'close' }),
+      iconButton(icons.close, t('closeDetails'), () => closePopup(true), { class: 'close' }),
     ));
     if (secondary && secondary !== primary) {
       body.append(element(language === 'physical' ? 'div' : 'code', { class: 'secondary-name' }, secondary));
     }
     if (item.meta.comment) body.append(element('p', {}, item.meta.comment));
     const info = element('dl');
-    if (own(item.meta, 'sample')) info.append(element('dt', {}, 'サンプル値'), element('dd', {}, sample(item.meta.sample)));
-    if (column) info.append(element('dt', {}, '型・制約'), element('dd', {}, `${column.type} · ${column.nullable ? 'NULL可' : 'NOT NULL'}`));
+    if (own(item.meta, 'sample')) info.append(element('dt', {}, t('sample')), element('dd', {}, sample(item.meta.sample)));
+    if (column) info.append(element('dt', {}, t('dataType')), element('dd', {}, `${column.type} · ${column.nullable ? t('nullable') : 'NOT NULL'}`));
     if (info.childElementCount) body.append(info);
     const tail = svg('svg', { class: 'popover-tail', viewBox: '0 0 10 16', 'aria-hidden': 'true', focusable: 'false' });
     tail.append(svg('path', { d: 'M 10 0 L 1 8 L 10 16' }));
@@ -541,15 +571,15 @@ export function createDdlReviewViewer(root, { openFile = true } = {}) {
   }
 
   function showSource(source) {
-    dialogTitle.textContent = `${sourceName.textContent || 'DDL'} · ${source.line}行`;
+    dialogTitle.textContent = `${sourceName.textContent || 'DDL'} · ${t('lineLabel', source.line)}`;
     dialogBody.replaceChildren(element('pre', {}, source.text));
     if (!dialog.open) dialog.showModal();
   }
 
   function showDiagnostics() {
-    dialogTitle.textContent = '確認事項';
-    dialogBody.replaceChildren(...model.diagnostics.map(({ message, source }) =>
-      element('p', {}, message, ' ', button(`${source.line}行`, () => showSource(source))),
+    dialogTitle.textContent = t('issues');
+    dialogBody.replaceChildren(...model.diagnostics.map(({ key, values, source }) =>
+      element('p', {}, t(key, ...values), ' ', button(t('lineLabel', source.line), () => showSource(source))),
     ));
     if (!dialog.open) dialog.showModal();
   }
@@ -706,6 +736,17 @@ export function createDdlReviewViewer(root, { openFile = true } = {}) {
   external.addEventListener('change', render);
   shell.addEventListener('keydown', event => {
     if (event.key === 'Escape' && selected && !dialog.open) closePopup(true);
+  });
+  shell.lang = locale;
+  localeSelect.addEventListener('change', () => {
+    locale = localeSelect.value;
+    shell.lang = locale;
+    for (const update of translations) update();
+    const unassigned = [...group.options].find(option => !option.value);
+    if (unassigned) unassigned.textContent = t('unassigned');
+    labelIconButton(diagnosticsButton, t('issueCount', model?.diagnostics.length ?? 0));
+    if (currentError) reportError(currentError);
+    render();
   });
   render();
   return {

@@ -210,3 +210,36 @@ test('keeps a dragged card in view as the canvas opens beyond its top and right 
   }
   await expect(page.locator('.popover')).toHaveCount(0);
 });
+
+test('switches UI language from the settings dropdown without changing DDL names', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.locator('.header-actions select')).toHaveCount(0);
+  const settings = page.locator('.viewer-settings summary');
+  const language = page.locator('.locale-setting select');
+  await expect(language).toBeHidden();
+  await settings.click();
+  await expect(language).toHaveAccessibleName('言語');
+  await expect(language.locator('option')).toHaveText(['日本語', 'English']);
+  await expect(language).toHaveValue('ja');
+  await expect(language).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+  await expect(language).toHaveCSS('color', 'rgb(23, 36, 58)');
+
+  await page.getByRole('combobox', { name: 'サブシステム' }).selectOption('予約');
+  await page.getByRole('button', { name: '予約者名', exact: true }).click();
+  await language.selectOption('en');
+  await expect(language).toHaveAccessibleName('Language');
+  await expect(settings).toHaveText('Settings');
+  await expect(page.locator('.ddl-review')).toHaveAttribute('lang', 'en');
+  await expect(page.getByRole('button', { name: 'Open file' })).toBeVisible();
+  await expect(page.getByRole('combobox', { name: 'Subsystem' })).toHaveValue('予約');
+  await expect(page.locator('.popover strong')).toHaveText('予約者名');
+  await expect(page.locator('.popover')).toContainText('Example value');
+
+  await page.getByRole('button', { name: 'Physical name' }).click();
+  await expect(page.locator('.popover strong')).toHaveText('guest_name');
+  await language.selectOption('ja');
+  await expect(language).toHaveAccessibleName('言語');
+  await expect(settings).toHaveText('設定');
+  await expect(page.getByRole('button', { name: 'ファイルを開く' })).toBeVisible();
+  await expect(page.locator('.popover strong')).toHaveText('guest_name');
+});
