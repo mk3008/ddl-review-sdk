@@ -1,1 +1,59 @@
-# ddl-review-sdk
+# DDL Review SDK
+
+PostgreSQL のスキーマDDLから、テーブル、列、外部キーをブラウザでレビューするビューアです。
+
+[GitHub Pagesで開く](https://mk3008.github.io/ddl-review-sdk/)
+
+## 単体で使う
+
+「ファイルを開く」でUTF-8のSQLファイルを選ぶと、ブラウザ内で解析します。ファイルの内容をサーバーへ送信する処理はありません。
+
+- 「サブシステム」と「すべて」で関係図の範囲を切り替えられます。範囲外の関連テーブルは、関係する列を含む破線のカードで表示します。
+- 現地語名と物理名を切り替えられます。テーブル一覧の検索は両方の名前で使えます。
+- テーブル見出しの矢印で列を開閉できます。折りたたんだテーブルの関係線は見出しにつながります。
+- 列を選ぶと関連する外部キーと列を強調し、吹き出しに説明、値の例、DDL原文へのボタンを表示します。
+
+## DDLコメント
+
+```sql
+COMMENT ON TABLE booking.rooms IS
+  '{"localName":"客室","comment":"予約を受け付ける客室。","sample":"青空の間","subsystem":"予約"}';
+
+COMMENT ON COLUMN booking.rooms.id IS
+  '{"localName":"客室ID","comment":"客室を識別する番号。","sample":12}';
+```
+
+`localName` はテーブル・列の表示名、`comment` は説明、`sample` は任意のJSON値です。`subsystem` はテーブルの所属を設定します。現地語名が空の場合は物理名を表示します。通常のテキストコメントも説明欄に表示します。
+
+`CREATE TABLE` の列・テーブル制約、`ALTER TABLE … ADD CONSTRAINT`、`COMMENT ON TABLE/COLUMN`、通常の列を対象にした無条件の一意インデックスに対応しています。スキーマ省略時は `public` として扱います。マイグレーション履歴を再現する場合は、適用済みの構造を表すDDLを用意してください。対応外の文や構文エラーは読み込み時に報告し、未解決の参照は「確認事項」に表示します。
+
+多重度は外部キーのNULL可否と一意性から求めます。参照先の行に必ず子が存在することを外部キーは保証しないため、子の下限は0です。複合外部キーは制約単位で一本にまとめます。
+
+## ホストアプリへの組み込み
+
+SDKを固定コミットからビルドし、`npm pack` で作成したパッケージをホストアプリから利用できます。ホストが設定パスからDDLを取得し、内容と表示名を渡します。
+
+```js
+import { createDdlReviewViewer } from 'ddl-review-sdk';
+import 'ddl-review-sdk/style.css';
+
+const viewer = createDdlReviewViewer(document.querySelector('#schema'), { openFile: false });
+viewer.setDDL({ sql: ddlText, sourceName: configuredPath });
+```
+
+`openFile` の既定値は `true` です。画面を破棄するときは `viewer.destroy()` を呼びます。
+
+## 開発
+
+Node.js 24以降を使用します。
+
+```sh
+npm ci
+npm run dev
+npm test
+npm run build
+npx playwright install chromium
+npm run test:e2e
+```
+
+`dist/` に単体サイト、`dist-sdk/` にホストアプリ用のモジュールとスタイルを出力します。

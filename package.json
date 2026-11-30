@@ -1,0 +1,36 @@
+{
+  "name": "ddl-review-sdk",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Embeddable PostgreSQL DDL review viewer",
+  "exports": {
+    ".": {
+      "types": "./dist-sdk/index.d.ts",
+      "import": "./dist-sdk/index.js"
+    },
+    "./style.css": "./dist-sdk/style.css"
+  },
+  "files": [
+    "dist-sdk"
+  ],
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build && vite build --config vite.sdk.config.js && node scripts/copy-assets.mjs --pages",
+    "preview": "vite preview",
+    "test": "node --test test/schema.test.js",
+    "test:e2e": "playwright test",
+    "prepare": "vite build --config vite.sdk.config.js && node scripts/copy-assets.mjs"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "dependencies": {
+    "@dagrejs/dagre": "3.1.4",
+    "rawsql-ts": "0.31.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.1",
+    "vite": "8.4.0"
+  }
+}
