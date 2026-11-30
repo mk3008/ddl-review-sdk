@@ -443,17 +443,37 @@ export function createDdlReviewViewer(root, { openFile = true } = {}) {
       return;
     }
     position.style.visibility = '';
-    const maxX = frame.width - position.offsetWidth - 8;
+    const width = position.offsetWidth;
+    const height = position.offsetHeight;
+    const maxX = frame.width - width - 8;
+    const maxY = frame.height - height - 8;
     const right = row.right - frame.left + 13;
-    const left = row.left - frame.left - position.offsetWidth - 13;
-    const side = right <= maxX ? 'right' : left >= 8 ? 'left' : 'below';
+    const left = row.left - frame.left - width - 13;
     const anchorY = (row.top + row.bottom) / 2 - frame.top;
-    const top = Math.max(8, Math.min(frame.height - position.offsetHeight - 8,
-      side === 'below' ? row.bottom - frame.top + 10 : anchorY - 19));
-    position.dataset.side = side;
-    position.style.left = (side === 'right' ? right : side === 'left' ? left : Math.max(8, Math.min(maxX, right))) + 'px';
-    position.style.top = top + 'px';
-    position.style.setProperty('--arrow-top', Math.max(11, Math.min(position.offsetHeight - 15, anchorY - top)) + 'px');
+    const rowY = Math.max(8, Math.min(maxY, anchorY - 19));
+    const nearby = [...cardNodes.values(), ...stage.querySelectorAll('.edge-active')]
+      .map(node => node.getBoundingClientRect());
+    const intersects = (box, x, y) =>
+      x + frame.left < box.right + 5 && x + width + frame.left > box.left - 5 &&
+      y + frame.top < box.bottom + 5 && y + height + frame.top > box.top - 5;
+    const low = Math.max(rowY, ...nearby.filter(box => intersects(box, right, rowY))
+      .map(box => box.bottom - frame.top + 11));
+    const selectedCard = cardNodes.get(selected.id).getBoundingClientRect();
+    const bottom = selectedCard.bottom - frame.top + 12;
+    const beside = Math.max(8, Math.min(maxX, selectedCard.left - frame.left));
+    const candidates = [
+      { side: 'right', x: right, y: rowY },
+      { side: 'right', x: right, y: low },
+      { side: 'left', x: left, y: rowY },
+      { side: 'below', x: beside, y: bottom },
+    ];
+    const current = candidates.find(({ x, y }) => x >= 8 && x <= maxX && y >= 8 && y <= maxY &&
+      !nearby.some(box => intersects(box, x, y))) ??
+      { side: 'below', x: beside, y: Math.max(8, Math.min(maxY, bottom)) };
+    position.dataset.side = current.side;
+    position.style.left = current.x + 'px';
+    position.style.top = current.y + 'px';
+    position.style.setProperty('--arrow-top', Math.max(11, Math.min(height - 15, anchorY - current.y)) + 'px');
   }
 
   function showSource(source) {

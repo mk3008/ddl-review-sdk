@@ -20,6 +20,12 @@ test('reviews a schema and opens a local SQL file without sending it over HTTP',
   await page.locator('.table-card .column').filter({ hasText: 'reservation_id' }).click();
   await expect(page.locator('.popover')).toContainText('この依頼を受けた元の宿泊予約。');
   await expect(page.locator('.edge-active .edge-label')).toHaveText(['0..N', '1']);
+  const [bubble, target] = await Promise.all([
+    page.locator('.popover').boundingBox(),
+    page.locator('.table-card.boundary').boundingBox(),
+  ]);
+  expect(bubble.x >= target.x + target.width || target.x >= bubble.x + bubble.width ||
+    bubble.y >= target.y + target.height || target.y >= bubble.y + bubble.height).toBe(true);
   await page.getByRole('button', { name: /コメント ·/ }).click();
   await expect(page.getByRole('dialog')).toContainText('COMMENT ON COLUMN service.requests.reservation_id');
   await page.getByRole('button', { name: '閉じる', exact: true }).click();
