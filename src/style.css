@@ -38,7 +38,7 @@
 .ddl-review h1 { font-size: 21px; line-height: 1.3; }
 .ddl-review .source-name { display: block; color: #c8d4e7; font-size: 12px; overflow-wrap: anywhere; }
 .ddl-review .source-name:empty { display: none; }
-.ddl-review .header-actions, .ddl-review .graph-actions {
+.ddl-review .header-actions {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -58,9 +58,12 @@
 }
 .ddl-review .workspace { display: grid; grid-template-columns: 225px minmax(0, 1fr); }
 .ddl-review .sidebar {
+  display: flex;
+  flex-direction: column;
   min-width: 0;
   border-right: 1px solid var(--line);
   padding: 12px 11px 9px;
+  max-height: max(420px, calc(100dvh - 68px));
   overflow: hidden;
 }
 .ddl-review .filter-label, .ddl-review .group-filter label {
@@ -86,7 +89,7 @@
   flex-direction: column;
   gap: 2px;
   margin-top: 5px;
-  max-height: max(180px, calc(100dvh - 325px));
+  min-height: 0;
   overflow: auto;
 }
 .ddl-review .table-entry {
@@ -110,25 +113,16 @@
 .ddl-review .seg button { border: 0; border-radius: 4px; background: transparent; font-size: 12px; font-weight: 650; }
 .ddl-review .seg button[aria-pressed=true] { background: var(--blue); color: white; }
 .ddl-review .graph { display: flex; flex-direction: column; min-width: 0; }
-.ddl-review .graph-toolbar {
-  display: flex;
-  gap: 8px;
-  justify-content: space-between;
-  align-items: center;
-  min-height: 50px;
-  padding: 7px 13px;
-  border-bottom: 1px solid var(--line);
-}
-.ddl-review .graph-actions > .icon-button[aria-pressed=true] { background: #eaf2ff; color: #1d50bd; border-color: #a9c4f4; }
 .ddl-review .viewport {
   position: relative;
   overflow: hidden;
-  height: max(420px, calc(100dvh - 118px));
+  height: max(420px, calc(100dvh - 68px));
   background: radial-gradient(#becde1 1px, transparent 1.2px) 0 0 / 18px 18px, var(--panel);
 }
-.ddl-review .graph-scroll { position: absolute; inset: 0; overflow: auto; cursor: grab; }
-.ddl-review .graph-scroll:active { cursor: grabbing; }
-.ddl-review .graph-extent { position: relative; min-width: 100%; min-height: 100%; overflow: clip; }
+.ddl-review .graph-canvas { position: absolute; inset: 0; overflow: clip; cursor: grab; touch-action: none; }
+.ddl-review .graph-canvas, .ddl-review .table-card { user-select: none; }
+.ddl-review .table-card header, .ddl-review .table-title { cursor: grab; }
+.ddl-review .graph-canvas.dragging, .ddl-review .graph-canvas.dragging * { cursor: grabbing; }
 .ddl-review .graph-stage { position: absolute; inset: 0 auto auto 0; transform-origin: 0 0; }
 .ddl-review .empty { width: max-content; max-width: min(78vw, 410px); margin: 23px; color: var(--muted); }
 .ddl-review .edges { position: absolute; inset: 0 auto auto 0; overflow: visible; }
@@ -287,7 +281,6 @@
 .ddl-review .popover dl { display: grid; grid-template-columns: 65px 1fr; gap: 4px; margin: 7px 0; }
 .ddl-review .popover dd { margin: 0; }
 .ddl-review .popover dt { color: var(--muted); }
-.ddl-review .popover-body > button { font-size: 11px; margin: 4px 4px 0 0; color: #1d50bd; }
 .ddl-review .source-dialog { width: min(92vw, 820px); border: 1px solid var(--line); border-radius: 10px; padding: 17px; color: var(--ink); }
 .ddl-review .source-dialog::backdrop { background: #14223c69; }
 .ddl-review .source-dialog header { display: flex; justify-content: space-between; align-items: center; }
@@ -295,12 +288,45 @@
 .ddl-review .dialog-body pre { font: 13px/1.65 ui-monospace, monospace; margin: 0; padding: 11px; background: var(--panel); }
 .ddl-review .dialog-body p { padding: 6px 0; overflow-wrap: anywhere; }
 
+.ddl-review .viewer-settings {
+  flex: none;
+  margin-top: auto;
+  border-top: 1px solid var(--line);
+  padding-top: 5px;
+}
+.ddl-review summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px;
+  border-radius: 5px;
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 700;
+}
+.ddl-review summary::-webkit-details-marker { display: none; }
+.ddl-review summary:hover { background: #eef4ff; }
+.ddl-review summary:focus-visible { outline: 2px solid #3473f1; outline-offset: 1px; }
+.ddl-review summary svg { width: 16px; height: 16px; color: var(--muted); }
+.ddl-review summary .lucide-chevron-down { margin-left: auto; }
+.ddl-review details[open] summary .lucide-chevron-down { transform: rotate(180deg); }
+.ddl-review .settings-body { padding: 7px 6px; }
+.ddl-review .external-setting {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  margin-top: 9px;
+  font-size: 12px;
+}
+.ddl-review .external-setting input { margin: 0; accent-color: var(--blue); }
+
 @media (max-width: 670px) {
   .ddl-review .workspace { display: flex; flex-direction: column; }
-  .ddl-review .sidebar { border-right: 0; border-bottom: 1px solid var(--line); }
+  .ddl-review .sidebar { max-height: none; border-right: 0; border-bottom: 1px solid var(--line); }
   .ddl-review .table-list { flex-direction: row; max-height: none; }
   .ddl-review .table-entry { white-space: nowrap; }
-  .ddl-review .graph-actions { flex-shrink: 1; }
+  .ddl-review .viewer-settings { margin-top: 5px; }
   .ddl-review .legend { display: none; }
   .ddl-review .header-actions { max-width: 55%; }
 }

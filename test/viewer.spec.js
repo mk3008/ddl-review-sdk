@@ -10,6 +10,13 @@ test('reviews a schema and opens a local SQL file without sending it over HTTP',
   await expect(openFile).toHaveText('');
   await expect(page.getByRole('button', { name: 'DDLを表示' }).locator('.lucide-file-code')).toBeVisible();
   await expect(page.locator('.source-name')).toBeHidden();
+  await expect(page.locator('.graph-toolbar')).toHaveCount(0);
+  const settings = page.locator('.viewer-settings summary');
+  await expect(settings.locator('.lucide-settings')).toBeVisible();
+  await expect(page.getByRole('button', { name: '物理名', exact: true })).toBeHidden();
+  await settings.click();
+  await expect(page.getByRole('button', { name: '物理名', exact: true })).toBeVisible();
+  await page.getByRole('combobox', { name: 'サブシステム' }).selectOption('予約');
   await page.locator('.table-card .column').filter({ hasText: '客室名' }).click();
   await expect(page.locator('.popover strong')).toHaveText('客室名');
   await expect(page.locator('.popover .secondary-name')).toHaveText('name');
@@ -24,12 +31,10 @@ test('reviews a schema and opens a local SQL file without sending it over HTTP',
   await page.getByRole('combobox', { name: 'サブシステム' }).selectOption('滞在サポート');
   await expect(page.locator('.table-card')).toHaveCount(3);
   await expect(page.locator('.table-card.boundary')).toHaveCount(1);
-  const boundary = page.getByRole('button', { name: '範囲外の参照先' });
-  await expect(boundary.locator('.lucide-layers-2')).toBeVisible();
-  await boundary.click();
-  await expect(boundary).toHaveAttribute('aria-pressed', 'false');
+  const boundary = page.getByRole('checkbox', { name: '範囲外の参照先' });
+  await boundary.uncheck();
   await expect(page.locator('.table-card')).toHaveCount(2);
-  await boundary.click();
+  await boundary.check();
   await page.getByRole('button', { name: '物理名' }).click();
   await page.getByRole('searchbox').fill('滞在中の依頼');
   await expect(page.locator('.table-entry')).toHaveText('requests');
@@ -39,14 +44,15 @@ test('reviews a schema and opens a local SQL file without sending it over HTTP',
   await expect(page.locator('.popover')).toContainText('この依頼を受けた元の宿泊予約。');
   await expect(page.locator('.popover strong')).toHaveText('reservation_id');
   await expect(page.locator('.popover .secondary-name')).toHaveText('宿泊予約ID');
-  await expect(page.locator('.edge-active .edge-label')).toHaveText(['0..N', '1']);
+  await expect(page.locator('.edge-active .edge-label')).toHaveText(['1', '0..N']);
   const [bubble, target] = await Promise.all([
     page.locator('.popover').boundingBox(),
     page.locator('.table-card.boundary').boundingBox(),
   ]);
   expect(bubble.x >= target.x + target.width || target.x >= bubble.x + bubble.width ||
     bubble.y >= target.y + target.height || target.y >= bubble.y + bubble.height).toBe(true);
-  await page.getByRole('button', { name: /コメント ·/ }).click();
+  await expect(page.locator('.popover button')).toHaveCount(1);
+  await page.getByRole('button', { name: 'DDLを表示', exact: true }).click();
   await expect(page.getByRole('dialog')).toContainText('COMMENT ON COLUMN service.requests.reservation_id');
   await page.getByRole('button', { name: '閉じる', exact: true }).click();
   const before = await page.locator('.edge-active .edge-line').getAttribute('d');
@@ -121,4 +127,44 @@ test('embeds the bundled SDK with a host-supplied path and no file picker', asyn
   await expect(page.locator('.table-title')).toHaveText('entries');
   await page.getByRole('button', { name: 'Unmount' }).click();
   await expect(page.locator('.table-title')).toHaveCount(0);
+});
+
+test('lays out coarse tables first and drags cards and the canvas independently', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'すべて', exact: true }).click();
+  const card = title => page.locator('.table-card').filter({
+    has: page.getByRole('button', { name: title, exact: true }),
+  });
+  const room = card('客室');
+  const booking = card('宿泊予約');
+  const request = card('滞在中の依頼');
+  const [initialRoom, initialBooking, initialRequest] = await Promise.all([
+    room.boundingBox(), booking.boundingBox(), request.boundingBox(),
+  ]);
+  expect(initialRoom.x).toBeLessThan(initialBooking.x);
+  expect(initialBooking.x).toBeLessThan(initialRequest.x);
+  const linked = page.locator('.edges g').filter({ hasText: 'id → room_id' }).locator('.edge-line');
+  const before = await linked.getAttribute('d');
+
+  const title = await room.locator('.table-title').boundingBox();
+  await page.mouse.move(title.x + 30, title.y + 12);
+  await page.mouse.down();
+  await page.mouse.move(title.x + 110, title.y + 82, { steps: 4 });
+  await page.mouse.up();
+  const movedRoom = await room.boundingBox();
+  expect(movedRoom.x).toBeCloseTo(initialRoom.x + 80, 0);
+  expect(movedRoom.y).toBeCloseTo(initialRoom.y + 70, 0);
+  expect(await booking.boundingBox()).toEqual(initialBooking);
+  expect(await linked.getAttribute('d')).not.toBe(before);
+  await expect(page.locator('.popover')).toHaveCount(0);
+
+  const canvas = await page.getByRole('region', { name: '関係図キャンバス' }).boundingBox();
+  await page.mouse.move(canvas.x + 55, canvas.y + canvas.height - 110);
+  await page.mouse.down();
+  await page.mouse.move(canvas.x + 115, canvas.y + canvas.height - 145, { steps: 4 });
+  await page.mouse.up();
+  expect((await room.boundingBox()).x).toBeCloseTo(movedRoom.x + 60, 0);
+  expect((await booking.boundingBox()).y).toBeCloseTo(initialBooking.y - 35, 0);
+  await room.getByRole('button', { name: '客室名', exact: true }).click();
+  await expect(page.locator('.popover strong')).toHaveText('客室名');
 });

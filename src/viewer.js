@@ -1,5 +1,5 @@
 import { parseSchema } from './schema.js';
-import { arrange, cardMetrics, connectionPath } from './layout.js';
+import { arrange, cardMetrics, cardWidth, connectionPath } from './layout.js';
 import { icons } from './icons.js';
 import './style.css';
 
@@ -29,16 +29,20 @@ function button(label, action, attrs = {}) {
   return control;
 }
 
-function iconButton(icon, label, action, { class: extra = '', ...attrs } = {}) {
-  const control = button('', action, { class: ('icon-button ' + extra).trim(), ...attrs });
-  labelIconButton(control, label);
+function glyph(icon) {
   // Icon markup comes only from the bundled Lucide assets.
   const template = document.createElement('template');
   template.innerHTML = icon;
-  const glyph = template.content.querySelector('svg');
-  glyph.setAttribute('aria-hidden', 'true');
-  glyph.setAttribute('focusable', 'false');
-  control.append(glyph);
+  const node = template.content.querySelector('svg');
+  node.setAttribute('aria-hidden', 'true');
+  node.setAttribute('focusable', 'false');
+  return node;
+}
+
+function iconButton(icon, label, action, { class: extra = '', ...attrs } = {}) {
+  const control = button('', action, { class: ('icon-button ' + extra).trim(), ...attrs });
+  labelIconButton(control, label);
+  control.append(glyph(icon));
   return control;
 }
 
@@ -67,29 +71,32 @@ export function createDdlReviewViewer(root, { openFile = true } = {}) {
     element('label', { for: group.id }, 'サブシステム'), group,
   );
   const viewport = element('div', { class: 'viewport' });
-  const scroll = element('div', { class: 'graph-scroll', tabindex: '0', 'aria-label': '関係図キャンバス' });
-  const extent = element('div', { class: 'graph-extent' });
+  const canvas = element('div', { class: 'graph-canvas', tabindex: '0', role: 'region', 'aria-label': '関係図キャンバス' });
   const stage = element('div', { class: 'graph-stage' });
   const popup = element('div', { class: 'popup-layer' });
   const main = element('section', { class: 'graph', 'aria-label': '関係図' });
-  const toolbar = element('div', { class: 'graph-toolbar' }, element('h2', {}, '関係図'));
   const all = button('すべて', () => setScope('all'));
   const groups = button('サブシステム', () => setScope('group'));
-  const local = iconButton(icons.languages, '現地語名', () => setLanguage('local'));
-  const physical = iconButton(icons.codeXml, '物理名', () => setLanguage('physical'));
-  let showExternal = true;
-  const external = iconButton(icons.layers, '範囲外の参照先', () => {
-    showExternal = !showExternal;
-    render();
-  });
+  const local = button('現地語名', () => setLanguage('local'));
+  const physical = button('物理名', () => setLanguage('physical'));
+  const external = element('input', { type: 'checkbox', checked: '' });
+  const externalSetting = element('label', { class: 'external-setting' }, external, '範囲外の参照先');
+  const settings = element('details', { class: 'viewer-settings' },
+    element('summary', {}, glyph(icons.settings), element('span', {}, '設定'), glyph(icons.chevronDown)),
+    element('div', { class: 'settings-body' },
+      element('span', { class: 'filter-label' }, '名前の表示'),
+      element('div', { class: 'seg', 'aria-label': '名前の表示' }, local, physical),
+      externalSetting,
+    ),
+  );
   const zoomValue = element('span', { class: 'muted', 'aria-label': '拡大率' });
   const zoomBar = element('div', { class: 'zoom-bar' },
     iconButton(icons.minus, '縮小', () => zoomBy(1 / 1.2)),
     zoomValue,
     iconButton(icons.plus, '拡大', () => zoomBy(1.2)),
-    iconButton(icons.maximize, '全体表示', fit),
+    iconButton(icons.maximize, '全体表示', () => fit()),
   );
-  const legend = element('div', { class: 'legend' }, '0..1 任意の1件　 1 必須の1件　 0..N 0件以上　　破線：範囲外');
+  const legend = element('div', { class: 'legend' }, '参照先 → FK　　0..1 任意の1件　 1 必須の1件　 0..N 0件以上　　破線：範囲外');
   const dialog = element('dialog', { class: 'source-dialog', 'aria-labelledby': prefix + '-dialog-title' });
   const dialogTitle = element('h2', { id: prefix + '-dialog-title' });
   const dialogBody = element('div', { class: 'dialog-body' });
@@ -101,6 +108,7 @@ export function createDdlReviewViewer(root, { openFile = true } = {}) {
   let scope = 'all';
   let language = 'local';
   let zoom = 1;
+  let pan = { x: 0, y: 0 };
   let layout;
   let cards = new Map();
   let visibleEdges = [];
@@ -108,6 +116,7 @@ export function createDdlReviewViewer(root, { openFile = true } = {}) {
   let generation = 0;
   let destroyed = false;
   const folded = new Set();
+  const placements = new Map();
   const cardNodes = new Map();
   const rowNodes = new Map();
   let openedFromList = false;
@@ -141,13 +150,11 @@ export function createDdlReviewViewer(root, { openFile = true } = {}) {
     element('div', { class: 'list-heading' }, element('h2', {}, 'テーブル'), count),
     search,
     list,
+    settings,
   );
-  toolbar.append(element('div', { class: 'graph-actions' }, external,
-    element('div', { class: 'seg', 'aria-label': '名前の表示' }, local, physical)));
-  extent.append(stage);
-  scroll.append(extent);
-  viewport.append(scroll, popup, zoomBar, legend);
-  main.append(toolbar, viewport);
+  canvas.append(stage);
+  viewport.append(canvas, popup, zoomBar, legend);
+  main.append(viewport);
   shell.append(heading, status, element('div', { class: 'workspace' }, sidebar, main), dialog);
   root.replaceChildren(shell);
 
@@ -180,13 +187,13 @@ export function createDdlReviewViewer(root, { openFile = true } = {}) {
     search.value = '';
     selected = null;
     folded.clear();
-    scroll.scrollTo(0, 0);
+    placements.clear();
     status.hidden = true;
     ddlButton.disabled = false;
     diagnosticsButton.hidden = !model.diagnostics.length;
     labelIconButton(diagnosticsButton, `確認事項 ${model.diagnostics.length}件`);
     render();
-    setZoom(Math.max(0.75, Math.min(1, fitScale())));
+    fit(0.75);
   }
 
   function display(item) {
@@ -204,7 +211,7 @@ export function createDdlReviewViewer(root, { openFile = true } = {}) {
     scope = value;
     selected = null;
     render();
-    scroll.scrollTo(0, 0);
+    fit(0.75);
   }
 
   function baseTables() {
@@ -235,21 +242,19 @@ export function createDdlReviewViewer(root, { openFile = true } = {}) {
     groups.disabled = !model;
     all.disabled = !model;
     groupFilter.hidden = scope !== 'group';
-    external.hidden = scope !== 'group';
-    external.setAttribute('aria-pressed', String(showExternal));
+    externalSetting.hidden = scope !== 'group';
     search.disabled = !model;
     zoomBar.hidden = !model;
     legend.hidden = !model;
     renderList();
     if (!model) {
-      extent.style.removeProperty('width');
       stage.replaceChildren(element('p', { class: 'empty' }, openFile ? 'SQLファイルを開いて関係図を表示できます。' : 'DDLを読み込むと関係図が表示されます。'));
       return;
     }
 
     const base = new Set(baseTables().map(table => table.id));
     const outside = new Map();
-    if (scope === 'group' && showExternal) {
+    if (scope === 'group' && external.checked) {
       for (const edge of model.edges) {
         if (base.has(edge.from) === base.has(edge.to)) continue;
         const outgoing = base.has(edge.from);
@@ -273,8 +278,11 @@ export function createDdlReviewViewer(root, { openFile = true } = {}) {
       cards.has(edge.from) && cards.has(edge.to) && (base.has(edge.from) || base.has(edge.to)),
     );
     layout = arrange(cards, visibleEdges);
+    for (const [id, position] of placements) {
+      if (layout.nodes.has(id)) layout.nodes.set(id, { ...position });
+    }
     refreshGraph();
-    setZoom(zoom);
+    applyView();
     renderPopup();
   }
 
@@ -296,13 +304,13 @@ export function createDdlReviewViewer(root, { openFile = true } = {}) {
       const dashed = cards.get(edge.from).external || cards.get(edge.to).external;
       const edgeGroup = svg('g', { class: active ? 'edge-active' : 'edge' });
       edgeGroup.append(
-        svg('title', {}, `${edge.fromColumns.join(', ')} → ${edge.toColumns.join(', ')}`),
+        svg('title', {}, `${edge.toColumns.join(', ')} → ${edge.fromColumns.join(', ')}`),
         svg('path', {
           class: dashed ? 'edge-line dashed' : 'edge-line',
           d: route.path, 'marker-end': `url(#${prefix}-${active ? 'active' : 'normal'})`,
         }),
       );
-      for (const [i, value] of [edge.fromMultiplicity, edge.toMultiplicity].entries()) {
+      for (const [i, value] of [edge.toMultiplicity, edge.fromMultiplicity].entries()) {
         const [x, y] = route.labels[i];
         edgeGroup.append(svg('text', { x, y, class: 'edge-label' }, value));
       }
@@ -337,7 +345,7 @@ export function createDdlReviewViewer(root, { openFile = true } = {}) {
     for (const [id, card] of cards) {
       const { table, columns } = card;
       const active = id === selected?.id;
-      const node = element('article', { class: `table-card${card.external ? ' boundary' : ''}${active ? ' active' : ''}` });
+      const node = element('article', { class: `table-card${card.external ? ' boundary' : ''}${active ? ' active' : ''}`, 'data-table': id });
       const position = layout.nodes.get(id);
       node.style.left = position.x + 'px';
       node.style.top = position.y + 'px';
@@ -404,9 +412,10 @@ export function createDdlReviewViewer(root, { openFile = true } = {}) {
     const card = cardNodes.get(id);
     if (!card) return;
     const box = card.getBoundingClientRect();
-    const view = scroll.getBoundingClientRect();
+    const view = canvas.getBoundingClientRect();
     if (box.left < view.left || box.right > view.right || box.top < view.top || box.bottom > view.bottom) {
-      scroll.scrollTo(Math.max(0, card.offsetLeft * zoom - 22), Math.max(0, card.offsetTop * zoom - 22));
+      pan = { x: 22 - card.offsetLeft * zoom, y: 22 - card.offsetTop * zoom };
+      applyView();
     }
   }
 
@@ -450,11 +459,6 @@ export function createDdlReviewViewer(root, { openFile = true } = {}) {
     if (own(item.meta, 'sample')) info.append(element('dt', {}, 'サンプル値'), element('dd', {}, sample(item.meta.sample)));
     if (column) info.append(element('dt', {}, '型・制約'), element('dd', {}, `${column.type} · ${column.nullable ? 'NULL可' : 'NOT NULL'}`));
     if (info.childElementCount) body.append(info);
-    body.append(button(`DDL定義 · ${item.source.line}行`, () => showSource(item.source)));
-    if (item.commentSource) body.append(button(`コメント · ${item.commentSource.line}行`, () => showSource(item.commentSource)));
-    const sources = new Set(visibleEdges.filter(isActive).map(edge => edge.source));
-    sources.delete(item.source);
-    for (const source of sources) body.append(button(`外部キー · ${source.line}行`, () => showSource(source)));
     const tail = svg('svg', { class: 'popover-tail', viewBox: '0 0 10 16', 'aria-hidden': 'true', focusable: 'false' });
     tail.append(svg('path', { d: 'M 10 0 L 1 8 L 10 16' }));
     card.append(body, tail);
@@ -527,52 +531,109 @@ export function createDdlReviewViewer(root, { openFile = true } = {}) {
     if (!dialog.open) dialog.showModal();
   }
 
-  function setZoom(value) {
-    zoom = value;
-    if (!layout) return;
-    stage.style.transform = `scale(${zoom})`;
-    extent.style.width = Math.ceil(layout.width * zoom) + 'px';
-    extent.style.height = Math.ceil(layout.height * zoom) + 'px';
+  function applyView() {
+    stage.style.transform = `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`;
+    viewport.style.backgroundPosition = `${pan.x}px ${pan.y}px`;
     zoomValue.textContent = Math.round(zoom * 100) + '%';
     positionPopup();
   }
 
   function zoomBy(factor) {
     const next = Math.min(1.8, Math.max(0.15, zoom * factor));
-    const x = scroll.scrollLeft + scroll.clientWidth / 2;
-    const y = scroll.scrollTop + scroll.clientHeight / 2;
-    const scale = next / zoom;
-    setZoom(next);
-    scroll.scrollTo(x * scale - scroll.clientWidth / 2, y * scale - scroll.clientHeight / 2);
+    const ratio = next / zoom;
+    const x = canvas.clientWidth / 2;
+    const y = canvas.clientHeight / 2;
+    pan = { x: x + (pan.x - x) * ratio, y: y + (pan.y - y) * ratio };
+    zoom = next;
+    applyView();
   }
 
-  function fitScale() {
-    return layout ? Math.max(0.15, Math.min(1, (scroll.clientWidth - 14) / layout.width,
-      (scroll.clientHeight - 55) / layout.height)) : 1;
-  }
-
-  function fit() {
-    setZoom(fitScale());
-    scroll.scrollTo(0, 0);
+  function fit(minimum = 0.15) {
+    if (!layout?.nodes.size) return;
+    const nodes = [...layout.nodes.entries()];
+    const left = Math.min(...nodes.map(([, node]) => node.x)) - 52;
+    const top = Math.min(...nodes.map(([, node]) => node.y)) - 38;
+    const right = Math.max(...nodes.map(([, node]) => node.x + cardWidth)) + 52;
+    const bottom = Math.max(...nodes.map(([id, node]) => node.y + cards.get(id).metrics.height)) + 38;
+    zoom = Math.max(minimum, Math.min(1, (canvas.clientWidth - 14) / (right - left),
+      (canvas.clientHeight - 55) / (bottom - top)));
+    pan = { x: -left * zoom, y: -top * zoom };
+    applyView();
   }
 
   let drag = null;
-  scroll.addEventListener('pointerdown', event => {
-    if (event.pointerType !== 'mouse' || event.button !== 0 || event.target.closest('button')) return;
-    drag = [event.clientX + scroll.scrollLeft, event.clientY + scroll.scrollTop];
-    scroll.setPointerCapture(event.pointerId);
+  let draggedPointer = null;
+  canvas.addEventListener('pointerdown', event => {
+    draggedPointer = null;
+    if (!model || !event.isPrimary || event.button !== 0 || event.target.closest('.column-toggle')) return;
+    const card = event.target.closest('.table-card');
+    const id = card?.dataset.table;
+    const origin = id ? layout.nodes.get(id) : pan;
+    drag = { pointerId: event.pointerId, id, origin: { ...origin }, x: event.clientX, y: event.clientY, moved: false };
   });
-  scroll.addEventListener('pointermove', event => {
-    if (drag) scroll.scrollTo(drag[0] - event.clientX, drag[1] - event.clientY);
+  canvas.addEventListener('pointermove', event => {
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    const dx = event.clientX - drag.x;
+    const dy = event.clientY - drag.y;
+    if (!drag.moved) {
+      if (Math.hypot(dx, dy) < 5) return;
+      drag.moved = true;
+      canvas.setPointerCapture(event.pointerId);
+      canvas.classList.add('dragging');
+    }
+    if (!drag.id) {
+      pan = { x: drag.origin.x + dx, y: drag.origin.y + dy };
+      applyView();
+      return;
+    }
+    const { id, origin } = drag;
+    const position = { x: origin.x + dx / zoom, y: origin.y + dy / zoom };
+    placements.set(id, position);
+    layout.nodes.set(id, position);
+    const node = cardNodes.get(id);
+    node.style.left = position.x + 'px';
+    node.style.top = position.y + 'px';
+    stage.firstElementChild.replaceWith(drawEdges());
+    positionPopup();
   });
-  for (const name of ['pointerup', 'pointercancel', 'lostpointercapture']) {
-    scroll.addEventListener(name, () => { drag = null; });
+  function stopDrag(event) {
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    if (drag.moved) draggedPointer = event.pointerId;
+    drag = null;
+    canvas.classList.remove('dragging');
   }
+  for (const name of ['pointerup', 'pointercancel', 'lostpointercapture', 'pointerleave']) {
+    canvas.addEventListener(name, event => {
+      if (name !== 'pointerleave' || !drag?.moved) stopDrag(event);
+    });
+  }
+  canvas.addEventListener('click', event => {
+    if (draggedPointer === null || event.detail === 0) return;
+    draggedPointer = null;
+    event.preventDefault();
+    event.stopPropagation();
+  }, { capture: true });
+  canvas.addEventListener('wheel', event => {
+    if (!model || event.ctrlKey) return;
+    event.preventDefault();
+    const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? canvas.clientHeight : 1;
+    pan = { x: pan.x - event.deltaX * unit, y: pan.y - event.deltaY * unit };
+    applyView();
+  }, { passive: false });
+  canvas.addEventListener('keydown', event => {
+    if (!model || event.target !== canvas) return;
+    const step = 48;
+    const movement = { ArrowLeft: [step, 0], ArrowRight: [-step, 0], ArrowUp: [0, step], ArrowDown: [0, -step] }[event.key];
+    if (!movement) return;
+    event.preventDefault();
+    pan = { x: pan.x + movement[0], y: pan.y + movement[1] };
+    applyView();
+  });
   const resized = new ResizeObserver(positionPopup);
   resized.observe(viewport);
-  scroll.addEventListener('scroll', positionPopup);
   sidebar.addEventListener('input', event => { if (event.target === search) renderList(); });
   group.addEventListener('change', () => setScope('group'));
+  external.addEventListener('change', render);
   shell.addEventListener('keydown', event => {
     if (event.key === 'Escape' && selected && !dialog.open) closePopup(true);
   });

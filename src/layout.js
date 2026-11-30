@@ -26,7 +26,7 @@ export function arrange(cards, edges) {
   for (const card of cards.values()) {
     graph.setNode(card.table.id, { width: cardWidth, height: card.metrics.height });
   }
-  for (const edge of edges) graph.setEdge(edge.from, edge.to, {}, edge.id);
+  for (const edge of edges) graph.setEdge(edge.to, edge.from, {}, edge.id);
   dagre.layout(graph);
   const nodes = new Map(graph.nodes().map(id => {
     const { x, y, width, height } = graph.node(id);
@@ -36,10 +36,11 @@ export function arrange(cards, edges) {
 }
 
 export function connectionPath(edge, layout, cards) {
-  const from = layout.nodes.get(edge.from);
-  const to = layout.nodes.get(edge.to);
-  const sourceY = from.y + cards.get(edge.from).metrics.connection(edge.fromColumns[0]);
-  const targetY = to.y + cards.get(edge.to).metrics.connection(edge.toColumns[0]);
+  // The drawing flows from the referenced key to the dependent foreign key.
+  const from = layout.nodes.get(edge.to);
+  const to = layout.nodes.get(edge.from);
+  const sourceY = from.y + cards.get(edge.to).metrics.connection(edge.toColumns[0]);
+  const targetY = to.y + cards.get(edge.from).metrics.connection(edge.fromColumns[0]);
   if (edge.from === edge.to) {
     const x = from.x + cardWidth;
     const detour = x + 38;
