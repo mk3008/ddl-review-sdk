@@ -119,8 +119,7 @@
   padding: 7px 13px;
   border-bottom: 1px solid var(--line);
 }
-.ddl-review .external-toggle { padding: 0 4px; white-space: nowrap; }
-.ddl-review .external-toggle input { accent-color: var(--blue); vertical-align: middle; }
+.ddl-review .graph-actions > .icon-button[aria-pressed=true] { background: #eaf2ff; color: #1d50bd; border-color: #a9c4f4; }
 .ddl-review .viewport {
   position: relative;
   overflow: hidden;
@@ -181,16 +180,11 @@
   font-size: 13px;
   font-weight: 750;
 }
-.ddl-review .column-toggle { flex: 0 0 25px; height: 25px; padding: 0; display: grid; place-items: center; color: #335584; }
-.ddl-review .column-toggle::before {
-  content: '';
-  width: 6px;
-  height: 6px;
-  border-right: 2px solid currentColor;
-  border-bottom: 2px solid currentColor;
-  transform: translateY(-2px) rotate(45deg);
-}
-.ddl-review .column-toggle[aria-expanded=false]::before { transform: translateX(-2px) rotate(-45deg); }
+.ddl-review .icon-button { width: 34px; height: 32px; padding: 0; display: inline-grid; place-items: center; }
+.ddl-review .icon-button svg { width: 17px; height: 17px; }
+.ddl-review .column-toggle.icon-button { flex: 0 0 25px; width: 25px; height: 25px; color: #335584; }
+.ddl-review .column-toggle svg { width: 14px; height: 14px; }
+.ddl-review .column-toggle[aria-expanded=false] svg { transform: rotate(-90deg); }
 .ddl-review .tag {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -250,8 +244,7 @@
   position: absolute;
   width: min(260px, calc(100% - 16px));
   max-height: calc(100% - 16px);
-  overflow: auto;
-  padding: 10px 11px 11px;
+  display: flex;
   pointer-events: auto;
   border: 1px solid #91b6f3;
   border-radius: 9px;
@@ -259,28 +252,42 @@
   box-shadow: 0 8px 24px #22385d24;
   font-size: 12px;
 }
-.ddl-review .popover[data-side=right] { border-left: 4px solid #79a4ed; }
-.ddl-review .popover[data-side=left] { border-right: 4px solid #79a4ed; }
-.ddl-review .popover::before {
-  content: '';
+.ddl-review .popover-body { width: 100%; min-height: 0; overflow: auto; padding: 10px 11px 11px; }
+.ddl-review .popover-tail {
+  display: none;
   position: absolute;
-  top: var(--arrow-top, 19px);
-  left: 0;
-  border: 5px solid transparent;
-  border-left-color: #79a4ed;
+  top: var(--arrow-top);
+  left: -9px;
+  width: 10px;
+  height: 16px;
+  overflow: visible;
+  pointer-events: none;
   transform: translateY(-50%);
+  fill: white;
+  stroke: #91b6f3;
+  stroke-linejoin: round;
 }
-.ddl-review .popover[data-side=left]::before { left: auto; right: 0; border-left-color: transparent; border-right-color: #79a4ed; }
-.ddl-review .popover[data-side=below]::before { display: none; }
+.ddl-review .popover[data-tail] .popover-tail { display: block; }
+.ddl-review .popover[data-side=left] .popover-tail {
+  left: auto;
+  right: -9px;
+  transform: translateY(-50%) scaleX(-1);
+}
+.ddl-review .popover[data-side=below] .popover-tail {
+  top: -5px;
+  left: var(--arrow-left);
+  transform: translate(-50%, -50%) rotate(90deg);
+}
 .ddl-review .popover header { display: flex; justify-content: space-between; align-items: start; gap: 5px; font-size: 14px; }
-.ddl-review .popover strong, .ddl-review .physical-name, .ddl-review .popover p, .ddl-review .popover dd { overflow-wrap: anywhere; }
-.ddl-review .popover .close { padding: 0 4px; border: 0; line-height: 1.3; }
-.ddl-review .physical-name { color: var(--muted); }
+.ddl-review .popover strong, .ddl-review .secondary-name, .ddl-review .popover p, .ddl-review .popover dd { overflow-wrap: anywhere; }
+.ddl-review .popover .close { width: 24px; height: 24px; border: 0; flex: none; }
+.ddl-review .popover .close svg { width: 15px; height: 15px; }
+.ddl-review .secondary-name { color: var(--muted); }
 .ddl-review .popover p { margin-top: 7px; white-space: pre-wrap; }
 .ddl-review .popover dl { display: grid; grid-template-columns: 65px 1fr; gap: 4px; margin: 7px 0; }
 .ddl-review .popover dd { margin: 0; }
 .ddl-review .popover dt { color: var(--muted); }
-.ddl-review .popover > button { font-size: 11px; margin: 4px 4px 0 0; color: #1d50bd; }
+.ddl-review .popover-body > button { font-size: 11px; margin: 4px 4px 0 0; color: #1d50bd; }
 .ddl-review .source-dialog { width: min(92vw, 820px); border: 1px solid var(--line); border-radius: 10px; padding: 17px; color: var(--ink); }
 .ddl-review .source-dialog::backdrop { background: #14223c69; }
 .ddl-review .source-dialog header { display: flex; justify-content: space-between; align-items: center; }

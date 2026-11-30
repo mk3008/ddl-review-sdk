@@ -5,13 +5,31 @@ test('reviews a schema and opens a local SQL file without sending it over HTTP',
   const sends = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.goto('/');
-  await expect(page.getByRole('button', { name: 'ファイルを開く' })).toBeVisible();
+  const openFile = page.getByRole('button', { name: 'ファイルを開く' });
+  await expect(openFile.locator('.lucide-folder-open')).toBeVisible();
+  await expect(openFile).toHaveText('');
+  await expect(page.getByRole('button', { name: 'DDLを表示' }).locator('.lucide-file-code')).toBeVisible();
+  await expect(page.locator('.source-name')).toBeHidden();
+  await page.locator('.table-card .column').filter({ hasText: '客室名' }).click();
+  await expect(page.locator('.popover strong')).toHaveText('客室名');
+  await expect(page.locator('.popover .secondary-name')).toHaveText('name');
+  const [popupBox, tailBox] = await Promise.all([
+    page.locator('.popover').boundingBox(),
+    page.locator('.popover-tail').boundingBox(),
+  ]);
+  expect(tailBox).not.toBeNull();
+  expect(tailBox.x < popupBox.x || tailBox.x + tailBox.width > popupBox.x + popupBox.width ||
+    tailBox.y < popupBox.y).toBe(true);
+  await page.getByRole('button', { name: '説明を閉じる' }).click();
   await page.getByRole('combobox', { name: 'サブシステム' }).selectOption('滞在サポート');
   await expect(page.locator('.table-card')).toHaveCount(3);
   await expect(page.locator('.table-card.boundary')).toHaveCount(1);
-  await page.getByRole('checkbox', { name: '範囲外の参照先' }).uncheck();
+  const boundary = page.getByRole('button', { name: '範囲外の参照先' });
+  await expect(boundary.locator('.lucide-layers-2')).toBeVisible();
+  await boundary.click();
+  await expect(boundary).toHaveAttribute('aria-pressed', 'false');
   await expect(page.locator('.table-card')).toHaveCount(2);
-  await page.getByRole('checkbox', { name: '範囲外の参照先' }).check();
+  await boundary.click();
   await page.getByRole('button', { name: '物理名' }).click();
   await page.getByRole('searchbox').fill('滞在中の依頼');
   await expect(page.locator('.table-entry')).toHaveText('requests');
@@ -19,6 +37,8 @@ test('reviews a schema and opens a local SQL file without sending it over HTTP',
   await expect(page.locator('.table-entry')).toHaveCount(1);
   await page.locator('.table-card .column').filter({ hasText: 'reservation_id' }).click();
   await expect(page.locator('.popover')).toContainText('この依頼を受けた元の宿泊予約。');
+  await expect(page.locator('.popover strong')).toHaveText('reservation_id');
+  await expect(page.locator('.popover .secondary-name')).toHaveText('宿泊予約ID');
   await expect(page.locator('.edge-active .edge-label')).toHaveText(['0..N', '1']);
   const [bubble, target] = await Promise.all([
     page.locator('.popover').boundingBox(),
@@ -53,6 +73,10 @@ test('reviews a schema and opens a local SQL file without sending it over HTTP',
   await page.getByRole('button', { name: '現地語名' }).click();
   await expect(page.locator('.table-title')).toHaveText('<i>Example</i>');
   await expect(page.locator('.table-title i')).toHaveCount(0);
+  await page.getByRole('button', { name: '物理名' }).click();
+  await page.locator('.table-card .column').filter({ hasText: 'id' }).click();
+  await expect(page.locator('.popover strong')).toHaveText('id');
+  await expect(page.locator('.popover .secondary-name')).toHaveCount(0);
   await page.locator('input[type=file]').setInputFiles({
     name: 'invalid.sql', mimeType: 'application/sql', buffer: Buffer.from('CREATE TABLE '),
   });

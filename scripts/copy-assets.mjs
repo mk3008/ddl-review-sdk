@@ -3,7 +3,7 @@ import { copyFile, readFile, writeFile } from 'node:fs/promises';
 const file = path => new URL('../' + path, import.meta.url);
 await copyFile(file('src/index.d.ts'), file('dist-sdk/index.d.ts'));
 
-const packages = ['rawsql-ts', '@dagrejs/dagre', '@dagrejs/graphlib'];
+const packages = ['rawsql-ts', '@dagrejs/dagre', '@dagrejs/graphlib', 'lucide-static'];
 const licenses = await Promise.all(packages.map(async name =>
   name + '\n\n' + await readFile(file('node_modules/' + name + '/LICENSE'), 'utf8'),
 ));

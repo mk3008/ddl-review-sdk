@@ -1,5 +1,6 @@
 import { parseSchema } from './schema.js';
 import { arrange, cardMetrics, connectionPath } from './layout.js';
+import { icons } from './icons.js';
 import './style.css';
 
 const SVG = 'http://www.w3.org/2000/svg';
@@ -26,6 +27,24 @@ function button(label, action, attrs = {}) {
   const control = element('button', { type: 'button', ...attrs }, label);
   control.addEventListener('click', action);
   return control;
+}
+
+function iconButton(icon, label, action, { class: extra = '', ...attrs } = {}) {
+  const control = button('', action, { class: ('icon-button ' + extra).trim(), ...attrs });
+  labelIconButton(control, label);
+  // Icon markup comes only from the bundled Lucide assets.
+  const template = document.createElement('template');
+  template.innerHTML = icon;
+  const glyph = template.content.querySelector('svg');
+  glyph.setAttribute('aria-hidden', 'true');
+  glyph.setAttribute('focusable', 'false');
+  control.append(glyph);
+  return control;
+}
+
+function labelIconButton(control, label) {
+  control.setAttribute('aria-label', label);
+  control.title = label;
 }
 
 export function createDdlReviewViewer(root, { openFile = true } = {}) {
@@ -56,22 +75,25 @@ export function createDdlReviewViewer(root, { openFile = true } = {}) {
   const toolbar = element('div', { class: 'graph-toolbar' }, element('h2', {}, '関係図'));
   const all = button('すべて', () => setScope('all'));
   const groups = button('サブシステム', () => setScope('group'));
-  const local = button('現地語名', () => setLanguage('local'));
-  const physical = button('物理名', () => setLanguage('physical'));
-  const external = element('input', { type: 'checkbox', checked: '' });
-  const externalLabel = element('label', { class: 'external-toggle' }, external, ' 範囲外の参照先');
+  const local = iconButton(icons.languages, '現地語名', () => setLanguage('local'));
+  const physical = iconButton(icons.codeXml, '物理名', () => setLanguage('physical'));
+  let showExternal = true;
+  const external = iconButton(icons.layers, '範囲外の参照先', () => {
+    showExternal = !showExternal;
+    render();
+  });
   const zoomValue = element('span', { class: 'muted', 'aria-label': '拡大率' });
   const zoomBar = element('div', { class: 'zoom-bar' },
-    button('−', () => zoomBy(1 / 1.2), { 'aria-label': '縮小' }),
+    iconButton(icons.minus, '縮小', () => zoomBy(1 / 1.2)),
     zoomValue,
-    button('＋', () => zoomBy(1.2), { 'aria-label': '拡大' }),
-    button('全体表示', fit),
+    iconButton(icons.plus, '拡大', () => zoomBy(1.2)),
+    iconButton(icons.maximize, '全体表示', fit),
   );
   const legend = element('div', { class: 'legend' }, '0..1 任意の1件　 1 必須の1件　 0..N 0件以上　　破線：範囲外');
   const dialog = element('dialog', { class: 'source-dialog', 'aria-labelledby': prefix + '-dialog-title' });
   const dialogTitle = element('h2', { id: prefix + '-dialog-title' });
   const dialogBody = element('div', { class: 'dialog-body' });
-  dialog.append(element('header', {}, dialogTitle, button('閉じる', () => dialog.close())), dialogBody);
+  dialog.append(element('header', {}, dialogTitle, iconButton(icons.close, '閉じる', () => dialog.close())), dialogBody);
 
   let model = null;
   let options = [];
@@ -90,12 +112,12 @@ export function createDdlReviewViewer(root, { openFile = true } = {}) {
   const rowNodes = new Map();
   let openedFromList = false;
 
-  const ddlButton = button('DDLを表示', () => showSource({ line: 1, text: currentSource }), { disabled: '' });
-  const diagnosticsButton = button('確認事項 0件', showDiagnostics, { hidden: '' });
+  const ddlButton = iconButton(icons.fileCode, 'DDLを表示', () => showSource({ line: 1, text: currentSource }), { disabled: '' });
+  const diagnosticsButton = iconButton(icons.triangleAlert, '確認事項 0件', showDiagnostics, { hidden: '' });
   const actions = element('div', { class: 'header-actions' }, diagnosticsButton, ddlButton);
   if (openFile) {
     const file = element('input', { type: 'file', accept: '.sql,.ddl,text/plain,application/sql', hidden: '' });
-    const choose = button('ファイルを開く', () => file.click(), { class: 'primary' });
+    const choose = iconButton(icons.folderOpen, 'ファイルを開く', () => file.click(), { class: 'primary' });
     file.addEventListener('change', async () => {
       const picked = file.files[0];
       file.value = '';
@@ -120,7 +142,7 @@ export function createDdlReviewViewer(root, { openFile = true } = {}) {
     search,
     list,
   );
-  toolbar.append(element('div', { class: 'graph-actions' }, externalLabel,
+  toolbar.append(element('div', { class: 'graph-actions' }, external,
     element('div', { class: 'seg', 'aria-label': '名前の表示' }, local, physical)));
   extent.append(stage);
   scroll.append(extent);
@@ -134,7 +156,7 @@ export function createDdlReviewViewer(root, { openFile = true } = {}) {
     status.hidden = false;
   }
 
-  function setDDL({ sql, sourceName: name = 'DDL' }) {
+  function setDDL({ sql, sourceName: name = '' }) {
     if (destroyed) throw new Error('This viewer has been destroyed.');
     generation++;
     let next;
@@ -162,7 +184,7 @@ export function createDdlReviewViewer(root, { openFile = true } = {}) {
     status.hidden = true;
     ddlButton.disabled = false;
     diagnosticsButton.hidden = !model.diagnostics.length;
-    diagnosticsButton.textContent = `確認事項 ${model.diagnostics.length}件`;
+    labelIconButton(diagnosticsButton, `確認事項 ${model.diagnostics.length}件`);
     render();
     setZoom(Math.max(0.75, Math.min(1, fitScale())));
   }
@@ -213,7 +235,8 @@ export function createDdlReviewViewer(root, { openFile = true } = {}) {
     groups.disabled = !model;
     all.disabled = !model;
     groupFilter.hidden = scope !== 'group';
-    externalLabel.hidden = scope !== 'group';
+    external.hidden = scope !== 'group';
+    external.setAttribute('aria-pressed', String(showExternal));
     search.disabled = !model;
     zoomBar.hidden = !model;
     legend.hidden = !model;
@@ -226,7 +249,7 @@ export function createDdlReviewViewer(root, { openFile = true } = {}) {
 
     const base = new Set(baseTables().map(table => table.id));
     const outside = new Map();
-    if (scope === 'group' && external.checked) {
+    if (scope === 'group' && showExternal) {
       for (const edge of model.edges) {
         if (base.has(edge.from) === base.has(edge.to)) continue;
         const outgoing = base.has(edge.from);
@@ -322,7 +345,7 @@ export function createDdlReviewViewer(root, { openFile = true } = {}) {
       const tableButton = button(name, () => select({ id }), { class: 'table-title', title: table.displayName });
       const expanded = !folded.has(id);
       const rowId = `${prefix}-rows-${index++}`;
-      const toggle = button('', () => {
+      const toggle = iconButton(icons.chevronDown, `${name}の列を${expanded ? '折りたたむ' : '展開する'}`, () => {
         if (expanded) folded.add(id);
         else folded.delete(id);
         if (expanded && selected?.id === id && selected.column !== undefined) selected = null;
@@ -330,7 +353,6 @@ export function createDdlReviewViewer(root, { openFile = true } = {}) {
         cardNodes.get(id)?.querySelector('.column-toggle')?.focus({ preventScroll: true });
       }, {
         class: 'column-toggle', 'aria-expanded': String(expanded), 'aria-controls': rowId,
-        'aria-label': `${name}の列を${expanded ? '折りたたむ' : '展開する'}`,
       });
       const tag = element('span', { class: 'tag' }, card.external ? table.meta.subsystem || '未分類' : 'TABLE');
       node.append(element('header', {}, tableButton, tag, toggle));
@@ -413,21 +435,29 @@ export function createDdlReviewViewer(root, { openFile = true } = {}) {
     const column = table.columns.get(selected.column);
     const item = column ?? table;
     const card = element('section', { class: 'popover', 'aria-label': '詳細' });
-    card.append(element('header', {},
-      element('strong', {}, display(item)),
-      button('×', () => closePopup(true), { class: 'close', 'aria-label': '説明を閉じる' }),
+    const body = element('div', { class: 'popover-body' });
+    const primary = display(item);
+    const secondary = language === 'physical' ? item.meta.localName : column?.name ?? table.displayName;
+    body.append(element('header', {},
+      element('strong', {}, primary),
+      iconButton(icons.close, '説明を閉じる', () => closePopup(true), { class: 'close' }),
     ));
-    card.append(element('code', { class: 'physical-name' }, column ? column.name : table.displayName));
-    if (item.meta.comment) card.append(element('p', {}, item.meta.comment));
+    if (secondary && secondary !== primary) {
+      body.append(element(language === 'physical' ? 'div' : 'code', { class: 'secondary-name' }, secondary));
+    }
+    if (item.meta.comment) body.append(element('p', {}, item.meta.comment));
     const info = element('dl');
     if (own(item.meta, 'sample')) info.append(element('dt', {}, 'サンプル値'), element('dd', {}, sample(item.meta.sample)));
     if (column) info.append(element('dt', {}, '型・制約'), element('dd', {}, `${column.type} · ${column.nullable ? 'NULL可' : 'NOT NULL'}`));
-    if (info.childElementCount) card.append(info);
-    card.append(button(`DDL定義 · ${item.source.line}行`, () => showSource(item.source)));
-    if (item.commentSource) card.append(button(`コメント · ${item.commentSource.line}行`, () => showSource(item.commentSource)));
+    if (info.childElementCount) body.append(info);
+    body.append(button(`DDL定義 · ${item.source.line}行`, () => showSource(item.source)));
+    if (item.commentSource) body.append(button(`コメント · ${item.commentSource.line}行`, () => showSource(item.commentSource)));
     const sources = new Set(visibleEdges.filter(isActive).map(edge => edge.source));
     sources.delete(item.source);
-    for (const source of sources) card.append(button(`外部キー · ${source.line}行`, () => showSource(source)));
+    for (const source of sources) body.append(button(`外部キー · ${source.line}行`, () => showSource(source)));
+    const tail = svg('svg', { class: 'popover-tail', viewBox: '0 0 10 16', 'aria-hidden': 'true', focusable: 'false' });
+    tail.append(svg('path', { d: 'M 10 0 L 1 8 L 10 16' }));
+    card.append(body, tail);
     popup.append(card);
     positionPopup();
   }
@@ -463,9 +493,9 @@ export function createDdlReviewViewer(root, { openFile = true } = {}) {
     const beside = Math.max(8, Math.min(maxX, selectedCard.left - frame.left));
     const candidates = [
       { side: 'right', x: right, y: rowY },
-      { side: 'right', x: right, y: low },
       { side: 'left', x: left, y: rowY },
       { side: 'below', x: beside, y: bottom },
+      { side: 'right', x: right, y: low },
     ];
     const current = candidates.find(({ x, y }) => x >= 8 && x <= maxX && y >= 8 && y <= maxY &&
       !nearby.some(box => intersects(box, x, y))) ??
@@ -473,11 +503,18 @@ export function createDdlReviewViewer(root, { openFile = true } = {}) {
     position.dataset.side = current.side;
     position.style.left = current.x + 'px';
     position.style.top = current.y + 'px';
-    position.style.setProperty('--arrow-top', Math.max(11, Math.min(height - 15, anchorY - current.y)) + 'px');
+    const tailY = anchorY - current.y;
+    const tailX = (row.left + row.right) / 2 - frame.left - current.x;
+    const aligned = current.side === 'below'
+      ? current.y >= row.bottom - frame.top + 8 && tailX >= 13 && tailX <= width - 13
+      : tailY >= 13 && tailY <= height - 13;
+    position.toggleAttribute('data-tail', aligned);
+    position.style.setProperty('--arrow-top', tailY + 'px');
+    position.style.setProperty('--arrow-left', tailX + 'px');
   }
 
   function showSource(source) {
-    dialogTitle.textContent = `${sourceName.textContent} · ${source.line}行`;
+    dialogTitle.textContent = `${sourceName.textContent || 'DDL'} · ${source.line}行`;
     dialogBody.replaceChildren(element('pre', {}, source.text));
     if (!dialog.open) dialog.showModal();
   }
@@ -536,7 +573,6 @@ export function createDdlReviewViewer(root, { openFile = true } = {}) {
   scroll.addEventListener('scroll', positionPopup);
   sidebar.addEventListener('input', event => { if (event.target === search) renderList(); });
   group.addEventListener('change', () => setScope('group'));
-  external.addEventListener('change', render);
   shell.addEventListener('keydown', event => {
     if (event.key === 'Escape' && selected && !dialog.open) closePopup(true);
   });
