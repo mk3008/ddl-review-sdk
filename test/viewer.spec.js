@@ -92,13 +92,72 @@ test('reviews a schema and opens a local SQL file without sending it over HTTP',
   expect(sends).toEqual([]);
 });
 
-test('fits a compact display without overflowing the page', async ({ page }) => {
+test('shows the mobile table menu in a drawer without narrowing the canvas', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 850 });
   await page.goto('/');
-  await page.getByRole('button', { name: 'すべて', exact: true }).click();
+  const menu = page.getByRole('button', { name: 'テーブルメニューを開く' });
+  const drawer = page.getByRole('dialog', { name: 'テーブル一覧' });
+  await expect(menu).toBeVisible();
+  await expect(drawer).toBeHidden();
+  const canvas = await page.locator('.graph-canvas').boundingBox();
+  expect(canvas.width).toBe(390);
+
+  await menu.click();
+  await expect(drawer).toBeVisible();
+  await expect(menu).toHaveAttribute('aria-expanded', 'true');
+  await drawer.getByRole('button', { name: 'すべて', exact: true }).click();
+  await drawer.getByRole('button', { name: '客室', exact: true }).click();
+  await expect(drawer).toBeHidden();
+  await expect(menu).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.locator('.popover strong')).toHaveText('客室');
   await page.getByRole('button', { name: '全体表示' }).click();
   await expect(page.locator('.table-card')).toHaveCount(4);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+
+  await menu.click();
+  await drawer.getByRole('button', { name: 'テーブルメニューを閉じる' }).click();
+  await expect(menu).toBeFocused();
+  await page.setViewportSize({ width: 1000, height: 850 });
+  await expect(menu).toBeHidden();
+  await expect(page.getByRole('complementary', { name: 'テーブル一覧' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'すべて', exact: true })).toHaveAttribute('aria-pressed', 'true');
+});
+
+test.describe('mobile touch', () => {
+  test.use({ viewport: { width: 390, height: 850 }, hasTouch: true, isMobile: true });
+
+  test('zooms around the pinch midpoint and still pans with one finger', async ({ page }) => {
+    await page.goto('/');
+    await page.getByRole('button', { name: '全体表示' }).tap();
+    const touch = await page.context().newCDPSession(page);
+    const send = (type, touchPoints) => touch.send('Input.dispatchTouchEvent', { type, touchPoints });
+    const stage = page.locator('.graph-stage');
+    const transform = () => stage.evaluate(node => {
+      const matrix = new DOMMatrix(getComputedStyle(node).transform);
+      const frame = node.parentElement.getBoundingClientRect();
+      return { x: matrix.e + frame.left, y: matrix.f + frame.top, zoom: matrix.a };
+    });
+    const start = await transform();
+
+    await send('touchStart', [{ x: 145, y: 310, id: 1 }]);
+    await send('touchStart', [{ x: 145, y: 310, id: 1 }, { x: 245, y: 310, id: 2 }]);
+    await send('touchMove', [{ x: 115, y: 310, id: 1 }, { x: 275, y: 310, id: 2 }]);
+    await expect.poll(async () => (await transform()).zoom).toBeCloseTo(start.zoom * 1.6, 3);
+    const spread = await transform();
+    expect((195 - spread.x) / spread.zoom).toBeCloseTo((195 - start.x) / start.zoom, 2);
+    expect((310 - spread.y) / spread.zoom).toBeCloseTo((310 - start.y) / start.zoom, 2);
+    await send('touchMove', [{ x: 155, y: 310, id: 1 }, { x: 235, y: 310, id: 2 }]);
+    await expect.poll(async () => (await transform()).zoom).toBeCloseTo(start.zoom * 0.8, 3);
+    await send('touchEnd', []);
+    await expect(page.locator('.popover')).toHaveCount(0);
+
+    const settled = await transform();
+    await send('touchStart', [{ x: 145, y: 310, id: 1 }]);
+    await send('touchMove', [{ x: 205, y: 340, id: 1 }]);
+    await send('touchEnd', []);
+    await expect.poll(async () => (await transform()).x).toBeCloseTo(settled.x + 60, 1);
+    expect((await transform()).zoom).toBe(settled.zoom);
+  });
 });
 
 test('embeds the bundled SDK with a host-supplied path and no file picker', async ({ page }) => {

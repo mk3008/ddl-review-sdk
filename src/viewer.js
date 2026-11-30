@@ -102,6 +102,20 @@ export function createDdlReviewViewer(root, { openFile = true } = {}) {
   );
   const status = element('p', { class: 'status', role: 'status', hidden: '' });
   const sidebar = label(element('aside', { class: 'sidebar' }), 'tableList');
+  const narrow = window.matchMedia('(max-width: 670px)');
+  const drawerTitle = prefix + '-drawer-title';
+  const drawer = element('dialog', { class: 'mobile-drawer', id: prefix + '-drawer', 'aria-labelledby': drawerTitle });
+  const menuButton = iconAction(icons.menu, 'openMenu', () => drawer.showModal(), {
+    class: 'mobile-menu-toggle', 'aria-controls': drawer.id, 'aria-expanded': 'false',
+  });
+  drawer.append(element('header', { class: 'drawer-heading' },
+    text('h2', 'tableList', { id: drawerTitle }),
+    iconAction(icons.close, 'closeMenu', () => drawer.close()),
+  ));
+  drawer.addEventListener('click', event => { if (event.target === drawer) drawer.close(); });
+  menuButton.addEventListener('click', () => menuButton.setAttribute('aria-expanded', 'true'));
+  drawer.addEventListener('close', () => menuButton.setAttribute('aria-expanded', 'false'));
+  heading.prepend(menuButton);
   const list = element('div', { class: 'table-list' });
   const count = element('span', { class: 'muted' });
   const search = label(element('input', { type: 'search' }), 'filterTables');
@@ -202,8 +216,20 @@ export function createDdlReviewViewer(root, { openFile = true } = {}) {
   canvas.append(stage);
   viewport.append(canvas, popup, zoomBar, legend);
   main.append(viewport);
-  shell.append(heading, status, element('div', { class: 'workspace' }, sidebar, main), dialog);
+  const workspace = element('div', { class: 'workspace' }, sidebar, main);
+  shell.append(heading, status, workspace, dialog, drawer);
   root.replaceChildren(shell);
+
+  function placeSidebar() {
+    if (narrow.matches) {
+      drawer.append(sidebar);
+    } else {
+      if (drawer.open) drawer.close();
+      workspace.prepend(sidebar);
+    }
+  }
+  placeSidebar();
+  narrow.addEventListener('change', placeSidebar);
 
   let currentError = null;
   function reportError(error) {
@@ -280,6 +306,7 @@ export function createDdlReviewViewer(root, { openFile = true } = {}) {
     );
     count.textContent = t('resultCount', visible.length);
     list.replaceChildren(...visible.map(table => button(display(table), () => {
+      if (drawer.open) drawer.close();
       select({ id: table.id }, true);
     }, {
       class: 'table-entry', title: table.displayName, 'data-table': table.id,
@@ -592,12 +619,14 @@ export function createDdlReviewViewer(root, { openFile = true } = {}) {
   }
 
   function zoomBy(factor) {
-    const next = Math.min(1.8, Math.max(0.15, zoom * factor));
-    const ratio = next / zoom;
     const x = canvas.clientWidth / 2;
     const y = canvas.clientHeight / 2;
-    pan = { x: x + (pan.x - x) * ratio, y: y + (pan.y - y) * ratio };
-    zoom = next;
+    zoomAt(zoom * factor, { x, y }, { x: (x - pan.x) / zoom, y: (y - pan.y) / zoom });
+  }
+
+  function zoomAt(scale, target, anchor) {
+    zoom = clamp(scale, 0.15, 1.8);
+    pan = { x: target.x - anchor.x * zoom, y: target.y - anchor.y * zoom };
     applyView();
   }
 
@@ -617,10 +646,38 @@ export function createDdlReviewViewer(root, { openFile = true } = {}) {
   let drag = null;
   let draggedPointer = null;
   let edgeFrame = 0;
+  const touches = new Map();
+  let pinch = null;
+
+  function pinchGeometry(first, second) {
+    const frame = canvas.getBoundingClientRect();
+    return {
+      center: { x: (first.x + second.x) / 2 - frame.left, y: (first.y + second.y) / 2 - frame.top },
+      distance: Math.hypot(first.x - second.x, first.y - second.y),
+    };
+  }
+
+  function startPinch() {
+    clearDrag();
+    const ids = [...touches.keys()];
+    const { center, distance } = pinchGeometry(...touches.values());
+    pinch = {
+      ids, distance: Math.max(1, distance), scale: zoom,
+      anchor: { x: (center.x - pan.x) / zoom, y: (center.y - pan.y) / zoom },
+    };
+    for (const id of ids) canvas.setPointerCapture(id);
+  }
 
   canvas.addEventListener('pointerdown', event => {
+    if (!model || event.button !== 0) return;
+    if (event.pointerType === 'touch') {
+      touches.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      if (touches.size === 2) startPinch();
+      if (touches.size > 1) return;
+    }
+    if (!event.isPrimary) return;
     draggedPointer = null;
-    if (!model || !event.isPrimary || event.button !== 0 || event.target.closest('.column-toggle')) return;
+    if (event.target.closest('.column-toggle')) return;
     const card = event.target.closest('.table-card');
     const id = card?.dataset.table;
     const origin = id ? layout.nodes.get(id) : pan;
@@ -635,6 +692,14 @@ export function createDdlReviewViewer(root, { openFile = true } = {}) {
   });
 
   canvas.addEventListener('pointermove', event => {
+    if (touches.has(event.pointerId)) {
+      touches.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      if (pinch) {
+        const { center, distance } = pinchGeometry(...pinch.ids.map(id => touches.get(id)));
+        zoomAt(pinch.scale * distance / pinch.distance, center, pinch.anchor);
+        return;
+      }
+    }
     if (!drag || drag.pointerId !== event.pointerId) return;
     drag.x = event.clientX;
     drag.y = event.clientY;
@@ -699,14 +764,20 @@ export function createDdlReviewViewer(root, { openFile = true } = {}) {
     if (canvas.hasPointerCapture(pointerId)) canvas.releasePointerCapture(pointerId);
   }
 
-  function stopDrag(event) {
+  function finishPointer(event) {
+    if (event.type === 'lostpointercapture' && event.target !== canvas) return;
+    if (touches.delete(event.pointerId) && pinch?.ids.includes(event.pointerId)) {
+      pinch = null;
+      draggedPointer = event.pointerId;
+    }
     if (drag?.pointerId === event.pointerId) clearDrag();
   }
-  for (const name of ['pointerup', 'pointercancel', 'lostpointercapture', 'pointerleave']) {
-    canvas.addEventListener(name, event => {
-      if (name !== 'pointerleave' || !drag?.moved) stopDrag(event);
-    });
+  for (const name of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+    canvas.addEventListener(name, finishPointer);
   }
+  canvas.addEventListener('pointerleave', event => {
+    if (event.pointerType !== 'touch' && !drag?.moved) finishPointer(event);
+  });
   canvas.addEventListener('click', event => {
     if (draggedPointer === null || event.detail === 0) return;
     draggedPointer = null;
@@ -755,6 +826,7 @@ export function createDdlReviewViewer(root, { openFile = true } = {}) {
       destroyed = true;
       clearDrag();
       resized.disconnect();
+      narrow.removeEventListener('change', placeSidebar);
       shell.remove();
     },
   };

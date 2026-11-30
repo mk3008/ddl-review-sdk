@@ -1,5 +1,7 @@
 const ja = {
   tableList: 'テーブル一覧',
+  openMenu: 'テーブルメニューを開く',
+  closeMenu: 'テーブルメニューを閉じる',
   filterTables: 'テーブルを絞り込む',
   filterNames: '現地語名・物理名で絞り込み',
   subsystem: 'サブシステム',
@@ -62,6 +64,8 @@ const ja = {
 
 const en = {
   tableList: 'Table list',
+  openMenu: 'Open table menu',
+  closeMenu: 'Close table menu',
   filterTables: 'Filter tables',
   filterNames: 'Filter by local or physical name',
   subsystem: 'Subsystem',

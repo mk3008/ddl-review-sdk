@@ -6,6 +6,7 @@ import chevronDown from 'lucide-static/icons/chevron-down.svg?raw';
 import close from 'lucide-static/icons/x.svg?raw';
 import minus from 'lucide-static/icons/minus.svg?raw';
 import plus from 'lucide-static/icons/plus.svg?raw';
+import menu from 'lucide-static/icons/menu.svg?raw';
 import maximize from 'lucide-static/icons/maximize.svg?raw';
 
-export const icons = { folderOpen, fileCode, triangleAlert, settings, chevronDown, close, minus, plus, maximize };
+export const icons = { folderOpen, fileCode, triangleAlert, settings, chevronDown, close, minus, plus, maximize, menu };
