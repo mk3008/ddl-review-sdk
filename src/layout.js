@@ -103,12 +103,21 @@ export function connectionPath(edge, layout, cards) {
     const x = from.x + cardWidth;
     const depth = layout.loopLanes.get(edge.id);
     const lane = (depth - 48) / 18;
-    const topX = x - 46 - 94 * Math.tanh(lane / 5);
-    const crestX = x + depth * 0.32;
+    const radius = Math.min(146, 44 + lane * 13);
+    const topX = x - radius;
+    const rightX = x + radius;
     const crestY = to.y - depth;
-    // Leave the right edge horizontally and enter the top edge vertically.
+    const arcFactor = 0.55228475;
+    const horizontal = radius * arcFactor;
+    const vertical = Math.min(sourceY - to.y, depth) * arcFactor;
+    // Join three quarter curves with matching tangents at the rightmost point and crest.
     return {
-      d: `M ${x} ${sourceY} C ${x + depth} ${sourceY} ${x + depth} ${crestY} ${crestX} ${crestY} C ${crestX - depth * 0.8} ${crestY} ${topX} ${crestY} ${topX} ${to.y}`,
+      d: [
+        `M ${x} ${sourceY}`,
+        `C ${x + horizontal} ${sourceY} ${rightX} ${to.y + vertical} ${rightX} ${to.y}`,
+        `C ${rightX} ${to.y - vertical} ${x + horizontal} ${crestY} ${x} ${crestY}`,
+        `C ${x - horizontal} ${crestY} ${topX} ${to.y - vertical} ${topX} ${to.y}`,
+      ].join(' '),
       labels: [[x + 18, sourceY + 15], [topX - 16, to.y - 10]],
     };
   }
