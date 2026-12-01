@@ -45,14 +45,10 @@ export function arrange(cards, edges) {
   const graph = new dagre.graphlib.Graph({ multigraph: true }).setGraph({
     rankdir: 'LR', ranker: rankFromParents, ranksep: 120, nodesep: 36, edgesep: 18, marginx: 52, marginy: 38,
   }).setDefaultEdgeLabel(() => ({}));
-  for (const card of cards.values()) {
-    graph.setNode(card.table.id, { width: cardWidth, height: card.metrics.height });
-  }
   const loopLanes = new Map();
   const loopSpace = new Map();
   const compositeGroups = new Map();
   for (const edge of edges) {
-    graph.setEdge(edge.to, edge.from, {}, edge.id);
     if (edge.from !== edge.to) {
       if (edge.fromColumns.length > 1) {
         const key = JSON.stringify([edge.from, edge.to].sort());
@@ -66,17 +62,30 @@ export function arrange(cards, edges) {
     loopLanes.set(edge.id, depth);
     loopSpace.set(edge.from, depth);
   }
+  // Reserve room above the cards for the curves and their cardinality labels.
+  for (const card of cards.values()) {
+    const id = card.table.id;
+    graph.setNode(id, { width: cardWidth, height: card.metrics.height + selfLoopHeadroom(loopSpace, id) });
+  }
+  for (const edge of edges) {
+    if (edge.from !== edge.to) graph.setEdge(edge.to, edge.from, {}, edge.id);
+  }
   // Dagre orders cards and routes long or cyclic dependencies within the dependency ranks.
   if (cards.size < 24 || !placeDependencyLayers(graph, loopSpace)) dagre.layout(graph);
   const nodes = new Map(graph.nodes().map(id => {
     const { x, y, width, height } = graph.node(id);
-    return [id, { x: x - width / 2, y: y - height / 2 }];
+    return [id, { x: x - width / 2, y: y - height / 2 + selfLoopHeadroom(loopSpace, id) }];
   }));
   const headerLanes = new Map();
   for (const group of compositeGroups.values()) {
     group.forEach((id, index) => headerLanes.set(id, index - (group.length - 1) / 2));
   }
   return { nodes, loopLanes, loopSpace, headerLanes, width: Math.max(120, graph.graph().width), height: Math.max(100, graph.graph().height) };
+}
+
+export function selfLoopHeadroom(loopSpace, id) {
+  const depth = loopSpace.get(id);
+  return depth === undefined ? 0 : depth + 12;
 }
 
 export function connectionPath(edge, layout, cards) {
@@ -92,15 +101,15 @@ export function connectionPath(edge, layout, cards) {
   const targetY = to.y + cards.get(edge.from).metrics.connection(targetColumn) + portOffset;
   if (edge.from === edge.to) {
     const x = from.x + cardWidth;
-    const right = x + layout.loopLanes.get(edge.id);
-    const sameRow = sourceY === targetY;
-    const startY = sameRow ? sourceY - 7 : sourceY;
-    const endY = sameRow ? targetY + 7 : targetY;
-    const midY = (startY + endY) / 2;
-    const vertical = endY < startY ? -10 : 10;
+    const depth = layout.loopLanes.get(edge.id);
+    const lane = (depth - 48) / 18;
+    const topX = x - 46 - 94 * Math.tanh(lane / 5);
+    const crestX = x + depth * 0.32;
+    const crestY = to.y - depth;
+    // Leave the right edge horizontally and enter the top edge vertically.
     return {
-      d: `M ${x} ${startY} C ${right} ${startY - vertical} ${right} ${midY - vertical} ${right} ${midY} C ${right} ${midY + vertical} ${right} ${endY + vertical} ${x} ${endY}`,
-      labels: [[x + 18, startY - 10], [x + 18, endY + 15]],
+      d: `M ${x} ${sourceY} C ${x + depth} ${sourceY} ${x + depth} ${crestY} ${crestX} ${crestY} C ${crestX - depth * 0.8} ${crestY} ${topX} ${crestY} ${topX} ${to.y}`,
+      labels: [[x + 18, sourceY + 15], [topX - 16, to.y - 10]],
     };
   }
 

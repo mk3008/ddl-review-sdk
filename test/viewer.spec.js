@@ -485,24 +485,38 @@ test('anchors single-column keys to rows and composite keys to table headers', a
       const title = edge.getAttribute('aria-label').split(' · ')[1].replaceAll(', ', '\n');
       const table = title.startsWith('id ') ? 'category' : 'entry';
       const card = [...document.querySelectorAll('.table-card')].find(card => card.querySelector('.table-title').textContent === table);
+      const box = card.getBoundingClientRect();
+      const scale = box.width / card.offsetWidth;
+      const top = (box.top - transform.top) / scale;
+      const right = (box.right - transform.left) / scale;
+      const left = right - card.offsetWidth;
       const rows = Object.fromEntries([...card.querySelectorAll('.column')].map(row => [
         row.title,
         (row.getBoundingClientRect().top + row.getBoundingClientRect().height / 2 - transform.top) / (card.getBoundingClientRect().width / card.offsetWidth),
       ]));
       const paths = [...edge.querySelectorAll('.edge-line')].map(path => ({
         start: path.getPointAtLength(0).y,
+        startX: path.getPointAtLength(0).x,
         end: path.getPointAtLength(path.getTotalLength()).y,
+        endX: path.getPointAtLength(path.getTotalLength()).x,
+        beforeEnd: path.getPointAtLength(path.getTotalLength() - 5).y,
+        crest: path.getBBox().y,
         arrow: path.hasAttribute('marker-end'),
       }));
       const header = card.querySelector('header').getBoundingClientRect();
       const headerY = (header.top + header.height / 2 - transform.top) / (card.getBoundingClientRect().width / card.offsetWidth);
-      return { title, rows, headerY, paths, labels: edge.querySelectorAll('.edge-label').length };
+      return { title, rows, top, left, right, headerY, paths, labels: edge.querySelectorAll('.edge-label').length };
     });
   });
   const single = graph.find(edge => edge.title === 'id → parent_id');
   expect(single.paths).toHaveLength(1);
   expect(single.paths[0].start).toBeCloseTo(single.rows.id, 0);
-  expect(single.paths[0].end).toBeCloseTo(single.rows.parent_id, 0);
+  expect(single.paths[0].startX).toBeCloseTo(single.right, 0);
+  expect(single.paths[0].end).toBeCloseTo(single.top, 0);
+  expect(single.paths[0].endX).toBeGreaterThan(single.left);
+  expect(single.paths[0].endX).toBeLessThan(single.right);
+  expect(single.paths[0].crest).toBeLessThan(single.top - 30);
+  expect(single.paths[0].beforeEnd).toBeLessThan(single.paths[0].end);
 
   const controls = await page.evaluateHandle(() =>
     [...document.querySelectorAll('.table-entry, .table-card, .column, [data-edge]')],
@@ -519,8 +533,8 @@ test('anchors single-column keys to rows and composite keys to table headers', a
 
   const composite = graph.find(edge => edge.title === 'tenant_id → tenant_id\nid → parent_id');
   expect(composite.paths).toHaveLength(1);
-  expect(composite.paths[0].start).toBeCloseTo(composite.headerY - 8, 0);
-  expect(composite.paths[0].end).toBeCloseTo(composite.headerY + 6, 0);
+  expect(composite.paths[0].start).toBeCloseTo(composite.headerY - 1, 0);
+  expect(composite.paths[0].end).toBeCloseTo(composite.top, 0);
   expect(composite.paths[0].arrow).toBe(true);
   expect(composite.labels).toBe(2);
 
