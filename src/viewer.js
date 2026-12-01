@@ -134,6 +134,11 @@ export function createDdlReviewViewer(root, { openFile = true, title: headingTit
   const count = element('span', { class: 'muted' });
   const search = label(element('input', { type: 'search' }), 'filterTables');
   localized(search, 'filterNames', 'placeholder');
+  const schema = element('select', { id: prefix + '-schema' });
+  const allSchemas = text('option', 'allSchemas', { value: '' });
+  const schemaFilter = element('div', { class: 'group-filter' },
+    text('label', 'schema', { for: schema.id }), schema,
+  );
   const group = element('select', { id: prefix + '-group' });
   const groupFilter = element('div', { class: 'group-filter' },
     text('label', 'subsystem', { for: group.id }), group,
@@ -178,7 +183,6 @@ export function createDdlReviewViewer(root, { openFile = true, title: headingTit
   dialog.append(element('header', {}, dialogTitle, iconAction(icons.close, 'close', () => dialog.close())), dialogBody);
 
   let model = null;
-  let options = [];
   let selected = null;
   let selectedEdge = null;
   let scope = 'all';
@@ -222,6 +226,7 @@ export function createDdlReviewViewer(root, { openFile = true, title: headingTit
   }
   heading.append(headerActions);
   sidebar.append(
+    schemaFilter,
     text('span', 'scope', { class: 'filter-label' }),
     label(element('div', { class: 'seg' }, groups, all), 'scope'),
     groupFilter,
@@ -270,14 +275,12 @@ export function createDdlReviewViewer(root, { openFile = true, title: headingTit
     currentSource = sql;
     sourceName.textContent = name;
     sourceName.title = name;
-    const names = new Map();
-    for (const table of model.tables.values()) {
-      const key = table.meta.subsystem ?? '';
-      names.set(key, (names.get(key) ?? 0) + 1);
-    }
-    options = [...names.keys()].sort((a, b) => (a === '' ? 1 : b === '' ? -1 : a.localeCompare(b)));
-    group.replaceChildren(...options.map(name => element('option', { value: name }, name || t('unassigned'))));
-    scope = options.some(Boolean) ? 'group' : 'all';
+    const schemas = [...new Set([...model.tables.values()].map(table => table.schema))].sort();
+    schema.replaceChildren(allSchemas, ...schemas.map(name => element('option', { value: name }, name)));
+    schema.value = '';
+    const subsystems = refreshSubsystems();
+    group.selectedIndex = 0;
+    scope = subsystems.some(Boolean) ? 'group' : 'all';
     search.value = '';
     selected = null;
     selectedEdge = null;
@@ -311,11 +314,25 @@ export function createDdlReviewViewer(root, { openFile = true, title: headingTit
     fit(0.75);
   }
 
+  function matchesSchema(table) {
+    return !schema.value || table.schema === schema.value;
+  }
+
+  function tablesInSchema() {
+    return model ? [...model.tables.values()].filter(matchesSchema) : [];
+  }
+
+  function refreshSubsystems() {
+    const previous = group.value;
+    const names = [...new Set(tablesInSchema().map(table => table.meta.subsystem ?? ''))]
+      .sort((a, b) => (a === '' ? 1 : b === '' ? -1 : a.localeCompare(b)));
+    group.replaceChildren(...names.map(name => element('option', { value: name }, name || t('unassigned'))));
+    if (names.includes(previous)) group.value = previous;
+    return names;
+  }
+
   function baseTables() {
-    if (!model) return [];
-    return [...model.tables.values()].filter(table =>
-      scope === 'all' || (table.meta.subsystem ?? '') === group.value,
-    );
+    return tablesInSchema().filter(table => scope === 'all' || (table.meta.subsystem ?? '') === group.value);
   }
 
   function renderList() {
@@ -344,6 +361,7 @@ export function createDdlReviewViewer(root, { openFile = true, title: headingTit
     all.setAttribute('aria-pressed', scope === 'all');
     groups.disabled = !model;
     all.disabled = !model;
+    schemaFilter.hidden = schema.options.length <= 2;
     groupFilter.hidden = scope !== 'group';
     externalSetting.hidden = scope !== 'group';
     search.disabled = !model;
@@ -362,6 +380,7 @@ export function createDdlReviewViewer(root, { openFile = true, title: headingTit
         if (base.has(edge.from) === base.has(edge.to)) continue;
         const outgoing = base.has(edge.from);
         const id = outgoing ? edge.to : edge.from;
+        if (!matchesSchema(model.tables.get(id))) continue;
         const cols = outside.get(id) ?? new Set();
         for (const name of outgoing ? edge.toColumns : edge.fromColumns) cols.add(name);
         outside.set(id, cols);
@@ -949,6 +968,12 @@ export function createDdlReviewViewer(root, { openFile = true, title: headingTit
   const resized = new ResizeObserver(positionPopup);
   resized.observe(viewport);
   sidebar.addEventListener('input', event => { if (event.target === search) renderList(); });
+  schema.addEventListener('change', () => {
+    const previous = group.value;
+    const names = refreshSubsystems();
+    selectedEdge = null;
+    setScope(names.includes(previous) ? scope : 'all');
+  });
   group.addEventListener('change', () => setScope('group'));
   external.addEventListener('change', render);
   shell.addEventListener('keydown', event => {

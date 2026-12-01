@@ -136,10 +136,12 @@ function addConstraint(table, constraint, names, source, diagnose) {
 function createTable(statement, source, diagnose, dialect) {
   const parts = tableParts([...(statement.namespaces ?? []), statement.tableName.name]);
   const name = parts.at(-1);
+  const displayParts = parts.map(part =>
+    /^[a-z_][a-z0-9_$]*$/.test(part) ? part : '"' + part.replaceAll('"', '""') + '"',
+  );
   const table = {
-    id: keyOf(parts), name, displayName: parts.map(part =>
-      /^[a-z_][a-z0-9_$]*$/.test(part) ? part : '"' + part.replaceAll('"', '""') + '"',
-    ).join('.'),
+    id: keyOf(parts), name, displayName: displayParts.join('.'),
+    schema: displayParts.slice(0, -1).join('.'),
     columns: new Map(), primaryKey: [], unique: [], foreign: [], meta: {}, source,
   };
   if (statement.asSelectQuery) diagnose('selectColumns', source, table.displayName);

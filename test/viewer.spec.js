@@ -439,3 +439,52 @@ test('anchors single-column keys to rows and composite keys to table headers', a
   await page.getByRole('button', { name: 'entryの列を展開する' }).click();
   await expect(selfRelation.locator('.edge-line')).toHaveCount(1);
 });
+
+test('filters the table list and diagram by schema alongside subsystem and name', async ({ page }) => {
+  await page.goto('/');
+  await page.locator('input[type=file]').setInputFiles({
+    name: 'namespaces.sql', mimeType: 'application/sql',
+    buffer: Buffer.from(`
+      CREATE TABLE booking.rooms (id INTEGER PRIMARY KEY);
+      CREATE TABLE service.rooms (id INTEGER PRIMARY KEY, booking_id INTEGER REFERENCES booking.rooms(id));
+      CREATE TABLE service.requests (id INTEGER PRIMARY KEY);
+      CREATE TABLE "Support.Ops".tasks (id INTEGER PRIMARY KEY);
+      CREATE TABLE scratch (id INTEGER PRIMARY KEY);
+      COMMENT ON TABLE booking.rooms IS '{"subsystem":"共通"}';
+      COMMENT ON TABLE service.rooms IS '{"localName":"相談室","subsystem":"共通"}';
+      COMMENT ON TABLE service.requests IS '{"subsystem":"申請"}';
+    `),
+  });
+  const schema = page.getByRole('combobox', { name: 'スキーマ', exact: true });
+  const subsystem = page.getByRole('combobox', { name: 'サブシステム', exact: true });
+  const titles = page.locator('.table-card .table-title');
+  await expect(schema.locator('option')).toHaveText(['すべてのスキーマ', '"Support.Ops"', 'booking', 'public', 'service']);
+  await expect(subsystem).toHaveValue('共通');
+  await expect(page.locator('.edge-line')).toHaveCount(1);
+
+  await schema.selectOption('service');
+  await expect(subsystem).toHaveValue('共通');
+  await expect(titles).toHaveText(['相談室']);
+  await expect(page.locator('.edge-line')).toHaveCount(0);
+  await page.getByRole('button', { name: 'すべて', exact: true }).click();
+  await expect(titles).toHaveText(['相談室', 'requests']);
+  await page.getByRole('searchbox').fill('相談室');
+  await expect(page.locator('.table-entry')).toHaveText(['相談室']);
+  await page.getByRole('searchbox').fill('service.rooms');
+  await expect(page.locator('.table-entry')).toHaveText(['相談室']);
+  await page.getByRole('searchbox').clear();
+
+  await schema.selectOption('"Support.Ops"');
+  await expect(titles).toHaveText(['tasks']);
+  await schema.selectOption('public');
+  await expect(titles).toHaveText(['scratch']);
+  await schema.selectOption('');
+  await expect(titles).toHaveCount(5);
+
+  await page.locator('input[type=file]').setInputFiles({
+    name: 'single.sql', mimeType: 'application/sql',
+    buffer: Buffer.from('CREATE TABLE example (id INTEGER PRIMARY KEY);'),
+  });
+  await expect(schema).toBeHidden();
+  await expect(titles).toHaveText(['example']);
+});
