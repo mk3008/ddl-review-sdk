@@ -141,7 +141,7 @@
 .ddl-review .edge-hit { fill: none; stroke: transparent; stroke-width: 16px; vector-effect: non-scaling-stroke; pointer-events: stroke; cursor: pointer; }
 .ddl-review .edge-label { pointer-events: visiblePainted; cursor: pointer; }
 .ddl-review .edge-muted { opacity: .25; }
-.ddl-review .edges [data-edge]:focus-visible { outline: none; }
+.ddl-review .edges [data-edge]:focus { outline: none; }
 .ddl-review .edge-line { stroke: #7187aa; fill: none; stroke-width: 1.5px; }
 .ddl-review .edge-active .edge-line,
 .ddl-review .edges [data-edge]:focus-visible .edge-line { stroke: var(--blue-emphasis); stroke-width: 2.7px; }

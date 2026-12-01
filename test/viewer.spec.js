@@ -391,6 +391,9 @@ test('anchors single-column keys to rows and composite keys to table headers', a
   });
   await page.mouse.click(...midpoint);
   await expect(relation).toHaveAttribute('aria-pressed', 'true');
+  await expect(relation).toBeFocused();
+  await expect(relation).toHaveCSS('outline-style', 'none');
+  await expect(relation.locator('.edge-line')).toHaveCSS('stroke-width', '2.7px');
   await expect(selfRelation).toHaveClass(/edge-muted/);
   await expect(page.locator('.edge-active')).toHaveCount(1);
   const mapping = page.getByRole('table', { name: '列の対応' });
