@@ -69,6 +69,7 @@
   overflow-wrap: anywhere;
 }
 .ddl-review .workspace { display: grid; grid-template-columns: 225px minmax(0, 1fr); }
+.ddl-review .workspace.sidebar-collapsed { grid-template-columns: minmax(0, 1fr); }
 .ddl-review .sidebar {
   display: flex;
   flex-direction: column;
@@ -390,11 +391,10 @@
 }
 .ddl-review .external-setting input { margin: 0; accent-color: var(--blue); }
 
-.ddl-review .mobile-menu-toggle { display: none; }
+.ddl-review .menu-toggle { flex: none; }
 
 @media (max-width: 670px) {
   .ddl-review .page-header .heading-text { flex: 1; }
-  .ddl-review .mobile-menu-toggle { display: inline-grid; flex: none; }
   .ddl-review .workspace { display: block; }
   .ddl-review .viewport { height: max(280px, calc(100dvh - var(--header-height))); }
   .ddl-review .legend { display: none; }

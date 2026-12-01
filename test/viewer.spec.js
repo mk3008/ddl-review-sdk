@@ -135,7 +135,7 @@ test('applies edited DDL locally and leaves the diagram intact on errors or canc
 test('shows the mobile table menu in a drawer without narrowing the canvas', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 850 });
   await page.goto('/');
-  const menu = page.getByRole('button', { name: 'テーブルメニューを開く' });
+  const menu = page.locator('.page-header .menu-toggle');
   const drawer = page.getByRole('dialog', { name: 'テーブル一覧' });
   await expect(menu).toBeVisible();
   await expect(drawer).toBeHidden();
@@ -158,9 +158,40 @@ test('shows the mobile table menu in a drawer without narrowing the canvas', asy
   await drawer.getByRole('button', { name: 'テーブルメニューを閉じる' }).click();
   await expect(menu).toBeFocused();
   await page.setViewportSize({ width: 1000, height: 850 });
-  await expect(menu).toBeHidden();
+  await expect(menu).toBeVisible();
+  await expect(menu).toHaveAttribute('aria-expanded', 'true');
   await expect(page.getByRole('complementary', { name: 'テーブル一覧' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'すべて', exact: true })).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('toggles the desktop menu and remembers its state across viewport changes', async ({ page }) => {
+  await page.setViewportSize({ width: 1100, height: 850 });
+  await page.goto('/');
+  const menu = page.locator('.page-header .menu-toggle');
+  const sidebar = page.getByRole('complementary', { name: 'テーブル一覧' });
+  const canvas = page.locator('.graph-canvas');
+  await expect(menu).toHaveAccessibleName('テーブルメニューを閉じる');
+  await expect(sidebar).toBeVisible();
+  const openWidth = (await canvas.boundingBox()).width;
+
+  await menu.click();
+  await expect(menu).toHaveAttribute('aria-expanded', 'false');
+  await expect(menu).toHaveAccessibleName('テーブルメニューを開く');
+  await expect(sidebar).toBeHidden();
+  expect((await canvas.boundingBox()).width).toBeGreaterThan(openWidth);
+
+  await page.setViewportSize({ width: 390, height: 850 });
+  await expect(page.getByRole('dialog', { name: 'テーブル一覧' })).toBeHidden();
+  await menu.click();
+  await expect(page.getByRole('dialog', { name: 'テーブル一覧' })).toBeVisible();
+  await page.setViewportSize({ width: 1100, height: 850 });
+  await expect(menu).toHaveAttribute('aria-expanded', 'false');
+  await expect(sidebar).toBeHidden();
+
+  await menu.click();
+  await expect(menu).toHaveAttribute('aria-expanded', 'true');
+  await expect(sidebar).toBeVisible();
+  expect((await canvas.boundingBox()).width).toBe(openWidth);
 });
 
 test.describe('mobile touch', () => {

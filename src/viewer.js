@@ -117,20 +117,27 @@ export function createDdlReviewViewer(root, {
     element('div', { class: 'heading-text' }, title, sourceName),
   );
   const status = element('p', { class: 'status', role: 'status', hidden: '' });
-  const sidebar = label(element('aside', { class: 'sidebar' }), 'tableList');
+  const sidebar = label(element('aside', { class: 'sidebar', id: prefix + '-sidebar' }), 'tableList');
   const narrow = window.matchMedia('(max-width: 670px)');
   const drawerTitle = prefix + '-drawer-title';
   const drawer = element('dialog', { class: 'mobile-drawer', id: prefix + '-drawer', 'aria-labelledby': drawerTitle });
-  const menuButton = iconAction(icons.menu, 'openMenu', () => drawer.showModal(), {
-    class: 'mobile-menu-toggle', 'aria-controls': drawer.id, 'aria-expanded': 'false',
-  });
+  let desktopMenuOpen = true;
+  const menuButton = iconButton(icons.menu, '', () => {
+    if (narrow.matches) {
+      if (drawer.open) drawer.close();
+      else drawer.showModal();
+    } else {
+      desktopMenuOpen = !desktopMenuOpen;
+      placeSidebar();
+    }
+    updateMenuButton();
+  }, { class: 'menu-toggle' });
   drawer.append(element('header', { class: 'drawer-heading' },
     text('h2', 'tableList', { id: drawerTitle }),
     iconAction(icons.close, 'closeMenu', () => drawer.close()),
   ));
   drawer.addEventListener('click', event => { if (event.target === drawer) drawer.close(); });
-  menuButton.addEventListener('click', () => menuButton.setAttribute('aria-expanded', 'true'));
-  drawer.addEventListener('close', () => menuButton.setAttribute('aria-expanded', 'false'));
+  drawer.addEventListener('close', updateMenuButton);
   heading.prepend(menuButton);
   const list = element('div', { class: 'table-list' });
   const count = element('span', { class: 'muted' });
@@ -244,13 +251,24 @@ export function createDdlReviewViewer(root, {
   shell.append(heading, status, workspace, dialog, drawer);
   root.replaceChildren(shell);
 
+  function updateMenuButton() {
+    const open = narrow.matches ? drawer.open : desktopMenuOpen;
+    menuButton.setAttribute('aria-controls', narrow.matches ? drawer.id : sidebar.id);
+    menuButton.setAttribute('aria-expanded', String(open));
+    labelIconButton(menuButton, t(open ? 'closeMenu' : 'openMenu'));
+  }
+
   function placeSidebar() {
-    if (narrow.matches) {
+    const mobile = narrow.matches;
+    if (mobile) {
       drawer.append(sidebar);
     } else {
       if (drawer.open) drawer.close();
       workspace.prepend(sidebar);
     }
+    sidebar.hidden = !mobile && !desktopMenuOpen;
+    workspace.classList.toggle('sidebar-collapsed', sidebar.hidden);
+    updateMenuButton();
   }
   placeSidebar();
   narrow.addEventListener('change', placeSidebar);
@@ -1011,6 +1029,7 @@ export function createDdlReviewViewer(root, {
     locale = localeSelect.value;
     shell.lang = locale;
     for (const update of translations) update();
+    updateMenuButton();
     const unassigned = [...group.options].find(option => !option.value);
     if (unassigned) unassigned.textContent = t('unassigned');
     labelIconButton(diagnosticsButton, t('issueCount', model?.diagnostics.length ?? 0));
