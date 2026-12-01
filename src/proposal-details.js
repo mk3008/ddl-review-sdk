@@ -20,10 +20,15 @@ function tableLabel(table, model, display) {
   return label === table.name ? table.displayName : `${label} (${table.displayName})`;
 }
 
-export function proposalGroupName(group, model, display, t) {
+export function proposalGroupName(group, model, display, t, { compact = false } = {}) {
   if (group.kind === 'pending') return t('pending');
   if (group.kind === 'declared') return group.name;
-  return t('proposalTableGroup', tableLabel(model.tables.get(group.tableId), model, display));
+  const label = tableLabel(model.tables.get(group.tableId), model, display);
+  if (compact) return label;
+  if (group.kind === 'split') {
+    return group.parentKey.slice('declared:'.length) + ' / ' + t('proposalTableGroup', label);
+  }
+  return t('proposalTableGroup', label);
 }
 
 const reasonMessages = {
@@ -41,7 +46,15 @@ export function proposalEvidence(entry, group, model, display, t) {
   const heading = document.createElement('h3');
   heading.textContent = t('proposalEvidence');
   const reason = document.createElement('p');
-  reason.textContent = t(reasonMessages[entry.reason], proposalGroupName(group, model, display, t));
+  const name = proposalGroupName(group, model, display, t);
+  if (entry.reason === 'moved' || entry.reason === 'merged') {
+    const source = entry.sourceGroup.slice('declared:'.length);
+    reason.textContent = t(entry.reason === 'moved' ? 'proposalReasonMoved' : 'proposalReasonMerged', source, name);
+  } else if (group.kind === 'split') {
+    reason.textContent = t('proposalReasonSplit', group.parentKey.slice('declared:'.length), tableLabel(model.tables.get(group.tableId), model, display));
+  } else {
+    reason.textContent = t(reasonMessages[entry.reason], name);
+  }
   section.append(heading, reason);
   if (!entry.edges.length) return section;
 
