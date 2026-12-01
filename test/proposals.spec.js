@@ -154,6 +154,62 @@ test('switches the public example in the mobile drawer above the subsystem rows'
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
 });
 
+test('folds subsystem and table lists independently across desktop and mobile', async ({ page }) => {
+  await page.goto('/?example=subsystems');
+  const headingButton = name => page.getByRole('heading').getByRole('button', { name, exact: true });
+  const subsystems = headingButton('Subsystems');
+  const tables = headingButton('Tables');
+  await expect(subsystems).toHaveAttribute('aria-expanded', 'true');
+  await expect(tables).toHaveAttribute('aria-expanded', 'true');
+  const subsystemPanel = page.locator('#' + await subsystems.getAttribute('aria-controls'));
+  const tablePanel = page.locator('#' + await tables.getAttribute('aria-controls'));
+  const search = tablePanel.getByRole('searchbox');
+  const entries = tablePanel.locator('.table-entry');
+
+  await preview(page).click();
+  await row(page, '受注').click();
+  await search.fill('明細');
+  await expect(entries).toHaveText(['受注明細']);
+  await entries.click();
+  const initialGraph = await graphPosition(page);
+  await subsystems.press('Enter');
+  await expect(subsystemPanel).toBeHidden();
+  await expect(subsystems).toHaveAttribute('aria-expanded', 'false');
+  await expect(preview(page)).toBeChecked();
+  await expect(search).toHaveValue('明細');
+  await tables.press('Space');
+  await expect(tablePanel).toBeHidden();
+  await expect(tables).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.getByRole('searchbox')).toHaveCount(0);
+  await expect(page.locator('.popover strong')).toHaveText('受注明細');
+  expect(await graphPosition(page)).toEqual(initialGraph);
+
+  await subsystems.click();
+  await expect(row(page, '受注')).toHaveAttribute('aria-pressed', 'true');
+  await expect(tablePanel).toBeHidden();
+  await tables.click();
+  await expect(search).toHaveValue('明細');
+  await expect(entries).toHaveAttribute('aria-current', 'true');
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  const open = page.getByRole('button', { name: 'Open table menu' });
+  const drawer = page.getByRole('dialog', { name: 'Table list' });
+  await open.click();
+  await subsystems.click();
+  await drawer.getByRole('button', { name: 'Close table menu' }).click();
+  await open.click();
+  await expect(subsystemPanel).toBeHidden();
+  await expect(entries).toBeVisible();
+  await tables.click();
+  await page.reload();
+  await open.click();
+  await expect(subsystems).toHaveAttribute('aria-expanded', 'false');
+  await expect(tables).toHaveAttribute('aria-expanded', 'false');
+  await tables.click();
+  await expect(search).toBeVisible();
+  await expect(subsystemPanel).toBeHidden();
+});
+
 test('shows the two resulting subsystems of a split and preserves the original DDL', async ({ page }) => {
   await page.goto('/?example=split');
   const group = subsystem(page);

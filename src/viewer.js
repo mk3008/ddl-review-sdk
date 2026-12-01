@@ -155,17 +155,19 @@ export function createDdlReviewViewer(root, {
   drawer.addEventListener('close', updateMenuButton);
   heading.prepend(menuButton);
   const list = element('div', { class: 'table-list' });
-  const count = element('span', { class: 'muted' });
+  const count = element('span', { class: 'muted', id: prefix + '-table-count' });
   const search = label(element('input', { type: 'search' }), 'filterTables');
   localized(search, 'filterNames', 'placeholder');
+  const tablePanel = element('div', { class: 'table-panel', id: prefix + '-table-list' }, search, list);
+  const tableHeading = listHeading('tables', tablePanel, saved?.tableListOpen, count);
   const schema = element('select', { id: prefix + '-schema' });
   const allSchemas = text('option', 'allSchemas', { value: '' });
   const schemaFilter = element('div', { class: 'group-filter' },
     text('label', 'schema', { for: schema.id }), schema,
   );
-  const group = label(element('div', { class: 'subsystem-list', role: 'group' }), 'subsystem');
+  const group = label(element('div', { class: 'subsystem-list', role: 'group', id: prefix + '-subsystem-list' }), 'subsystem');
   const groupFilter = element('div', { class: 'subsystem-filter' },
-    text('span', 'subsystem', { class: 'filter-label' }), group,
+    listHeading('subsystemList', group, saved?.subsystemListOpen), group,
   );
   const viewport = element('div', { class: 'viewport' });
   const canvas = label(element('div', { class: 'graph-canvas', tabindex: '0', role: 'region' }), 'canvas');
@@ -286,9 +288,7 @@ export function createDdlReviewViewer(root, {
     text('span', 'scope', { class: 'filter-label' }),
     label(element('div', { class: 'seg' }, groups, all), 'scope'),
     proposalSwitch, groupFilter,
-    element('div', { class: 'list-heading' }, text('h2', 'tables'), count),
-    search,
-    list,
+    tableHeading, tablePanel,
     settings,
   );
   canvas.append(stage);
@@ -332,8 +332,28 @@ export function createDdlReviewViewer(root, {
     status.hidden = false;
   }
 
+  function listHeading(titleKey, panel, open, counter) {
+    panel.hidden = open === false;
+    const toggle = label(button('', () => {
+      panel.hidden = !panel.hidden;
+      toggle.setAttribute('aria-expanded', String(!panel.hidden));
+      saveSettings();
+    }, {
+      class: 'list-toggle', 'aria-controls': panel.id, 'aria-expanded': String(!panel.hidden),
+    }), titleKey);
+    toggle.append(glyph(icons.chevronDown), text('span', titleKey));
+    if (counter) {
+      toggle.append(counter);
+      toggle.setAttribute('aria-describedby', counter.id);
+    }
+    return element('h2', { class: 'list-heading' }, toggle);
+  }
+
   function saveSettings() {
-    writeSaved(settingsKey, { locale, language, external: external.checked, desktopMenuOpen });
+    writeSaved(settingsKey, {
+      locale, language, external: external.checked, desktopMenuOpen,
+      subsystemListOpen: !group.hidden, tableListOpen: !tablePanel.hidden,
+    });
   }
 
   function savePlacements() {
@@ -918,7 +938,7 @@ export function createDdlReviewViewer(root, {
     setSelection(null, null);
     renderPopup();
     if (returnFocus) {
-      const control = openedFromList ? listEntry(id) :
+      const control = openedFromList && !tablePanel.hidden ? listEntry(id) :
         rowNodes.get(id)?.get(column) ?? cardNodes.get(id)?.querySelector('.table-title');
       control?.focus({ preventScroll: true });
     }

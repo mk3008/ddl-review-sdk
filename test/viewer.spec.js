@@ -266,7 +266,12 @@ test('embeds the bundled SDK with a host-supplied path and no file picker', asyn
   for (const [url, file] of [['sdk.js', 'index.js'], ['sdk.css', 'style.css']]) {
     await page.route('**/' + url, route => route.fulfill({ path: fileURLToPath(new URL(file, bundleDirectory)) }));
   }
+  const tableSection = page.getByRole('heading').getByRole('button', { name: 'テーブル', exact: true });
+  await page.goto('/');
+  await tableSection.click();
+  await expect(tableSection).toHaveAttribute('aria-expanded', 'false');
   await page.goto('/embedded');
+  await expect(tableSection).toHaveAttribute('aria-expanded', 'true');
   await expect(page.getByRole('button', { name: 'ファイルを開く' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'DDLを表示' })).toHaveCount(0);
   await expect(page.locator('.source-name')).toHaveText('db/schema.sql');
