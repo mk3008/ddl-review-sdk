@@ -9,6 +9,8 @@ export interface ViewerOptions {
   openFile?: boolean;
   /** Show the DDL editor. Defaults to true in standalone mode and false in embedded mode. */
   editDDL?: boolean;
+  /** Open subsystem suggestions when a schema is loaded. Defaults to false. */
+  subsystemSuggestions?: boolean;
   /** Title in the viewer header. */
   title?: string;
   /** Fill the host container and use its optional theme variables. */
