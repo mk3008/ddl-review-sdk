@@ -1,6 +1,8 @@
 import { parseSchema } from './schema.js';
 import { arrange, cardMetrics, cardWidth, connectionPath } from './layout.js';
 import { icons } from './icons.js';
+import { version } from '../package.json';
+import { readSaved, writeSaved, diagramKey } from './preferences.js';
 import { SchemaError, translate } from './messages.js';
 import './style.css';
 
@@ -66,7 +68,7 @@ function button(label, action, attrs = {}) {
 
 const glyphs = new Map();
 function glyph(icon) {
-  // Icon markup comes only from the bundled Lucide assets.
+  // Icon markup comes only from bundled assets.
   if (!glyphs.has(icon)) {
     const template = document.createElement('template');
     template.innerHTML = icon;
@@ -91,9 +93,12 @@ function labelIconButton(control, label) {
 }
 
 export function createDdlReviewViewer(root, {
-  embedded = false, openFile = !embedded, editDDL = !embedded, title: headingTitle = 'DDL Review', onClose,
+  embedded = false, openFile = !embedded, editDDL = !embedded, title: headingTitle = `DDL Review v${version}`, onClose,
 } = {}) {
-  let locale = 'ja';
+  const storagePrefix = 'ddl-review:v1:' + (embedded ? 'embedded:' : 'standalone:');
+  const settingsKey = storagePrefix + 'settings';
+  const saved = readSaved(settingsKey);
+  let locale = saved?.locale === 'ja' ? 'ja' : 'en';
   const t = (key, ...values) => translate(locale, key, ...values);
   const translations = [];
   function localized(node, key, field = 'textContent') {
@@ -125,7 +130,7 @@ export function createDdlReviewViewer(root, {
   const narrow = window.matchMedia('(max-width: 670px)');
   const drawerTitle = prefix + '-drawer-title';
   const drawer = element('dialog', { class: 'mobile-drawer', id: prefix + '-drawer', 'aria-labelledby': drawerTitle });
-  let desktopMenuOpen = true;
+  let desktopMenuOpen = saved?.desktopMenuOpen !== false;
   const menuButton = iconButton(icons.menu, '', () => {
     if (narrow.matches) {
       if (drawer.open) drawer.close();
@@ -133,6 +138,7 @@ export function createDdlReviewViewer(root, {
     } else {
       desktopMenuOpen = !desktopMenuOpen;
       placeSidebar();
+      saveSettings();
     }
     updateMenuButton();
   }, { class: 'menu-toggle' });
@@ -166,11 +172,13 @@ export function createDdlReviewViewer(root, {
   const local = action('localName', () => setLanguage('local'));
   const physical = action('physicalName', () => setLanguage('physical'));
   const external = element('input', { type: 'checkbox', checked: '' });
+  external.checked = saved?.external !== false;
   const externalSetting = element('label', { class: 'external-setting' }, external, text('span', 'outside'));
   const localeSelect = element('select', { id: prefix + '-locale' },
     element('option', { value: 'ja', lang: 'ja' }, '日本語'),
     element('option', { value: 'en', lang: 'en' }, 'English'),
   );
+  localeSelect.value = locale;
   const settings = element('details', { class: 'viewer-settings' },
     element('summary', {}, glyph(icons.settings), text('span', 'settings'), glyph(icons.chevronDown)),
     element('div', { class: 'settings-body' },
@@ -183,11 +191,13 @@ export function createDdlReviewViewer(root, {
     ),
   );
   const zoomValue = label(element('span', { class: 'muted' }), 'zoom');
+  const reset = iconAction(icons.rotateCcw, 'resetLayout', resetLayout, { disabled: '' });
   const zoomBar = element('div', { class: 'zoom-bar' },
     iconAction(icons.minus, 'zoomOut', () => zoomBy(1 / 1.2)),
     zoomValue,
     iconAction(icons.plus, 'zoomIn', () => zoomBy(1.2)),
     iconAction(icons.maximize, 'fit', () => fit()),
+    reset,
   );
   const legend = text('div', 'legend', { class: 'legend' });
   const dialog = element('dialog', { class: 'source-dialog', 'aria-labelledby': prefix + '-dialog-title' });
@@ -199,7 +209,7 @@ export function createDdlReviewViewer(root, {
   let selected = null;
   let selectedEdge = null;
   let scope = 'all';
-  let language = 'local';
+  let language = saved?.language === 'physical' ? 'physical' : 'local';
   let zoom = 1;
   let pan = { x: 0, y: 0 };
   let layout;
@@ -211,6 +221,8 @@ export function createDdlReviewViewer(root, {
   const folded = new Set();
   const expandedSummaries = new Set();
   const placements = new Map();
+  let placementKey;
+  let tableIds = [];
   const cardNodes = new Map();
   const rowNodes = new Map();
   const edgeNodes = new Map();
@@ -237,6 +249,13 @@ export function createDdlReviewViewer(root, {
       }
     });
     headerActions.prepend(choose, file);
+  }
+  if (!embedded) {
+    const repo = localized(element('a', {
+      class: 'icon-button repository-link', href: 'https://github.com/mk3008/ddl-review-sdk',
+      target: '_blank', rel: 'noopener noreferrer',
+    }, glyph(icons.github)), 'github', 'icon');
+    headerActions.append(repo);
   }
   heading.append(headerActions);
   sidebar.append(
@@ -290,6 +309,27 @@ export function createDdlReviewViewer(root, {
     status.hidden = false;
   }
 
+  function saveSettings() {
+    writeSaved(settingsKey, { locale, language, external: external.checked, desktopMenuOpen });
+  }
+
+  function savePlacements() {
+    reset.disabled = !placements.size;
+    const coordinates = tableIds.flatMap((id, index) => {
+      const point = placements.get(id);
+      return point ? [[index, point.x, point.y]] : [];
+    });
+    writeSaved(placementKey, coordinates.length ? coordinates : null);
+  }
+
+  function resetLayout() {
+    clearDrag();
+    placements.clear();
+    savePlacements();
+    render({ fitToView: true });
+    canvas.focus({ preventScroll: true });
+  }
+
   function setDDL({ sql, sourceName: name = '', dialect }, notifyError = reportError) {
     if (destroyed) throw new Error('This viewer has been destroyed.');
     generation++;
@@ -300,6 +340,7 @@ export function createDdlReviewViewer(root, {
       notifyError(error);
       throw error;
     }
+    clearDrag();
     model = next;
     currentInput = { sql, sourceName: name, dialect };
     sourceName.textContent = name;
@@ -316,6 +357,18 @@ export function createDdlReviewViewer(root, {
     folded.clear();
     expandedSummaries.clear();
     placements.clear();
+    tableIds = [...model.tables.keys()];
+    placementKey = storagePrefix + 'layout:' + diagramKey(sql, dialect);
+    const coordinates = readSaved(placementKey);
+    if (Array.isArray(coordinates)) {
+      for (const entry of coordinates) {
+        if (!Array.isArray(entry)) continue;
+        const [index, x, y] = entry;
+        const id = tableIds[index];
+        if (Number.isInteger(index) && id && Number.isFinite(x) && Number.isFinite(y)) placements.set(id, { x, y });
+      }
+    }
+    reset.disabled = !placements.size;
     status.hidden = true;
     currentError = null;
     diagnosticsButton.hidden = !model.diagnostics.length;
@@ -329,6 +382,7 @@ export function createDdlReviewViewer(root, {
 
   function setLanguage(value) {
     language = value;
+    saveSettings();
     renderList();
     refreshGraph();
     renderPopup();
@@ -1033,9 +1087,12 @@ export function createDdlReviewViewer(root, {
 
   function clearDrag() {
     if (!drag) return;
-    const { pointerId, moved } = drag;
+    const { pointerId, moved, id } = drag;
     drag = null;
-    if (moved) draggedPointer = pointerId;
+    if (moved) {
+      draggedPointer = pointerId;
+      if (id) savePlacements();
+    }
     cancelAnimationFrame(edgeFrame);
     edgeFrame = 0;
     canvas.classList.remove('dragging');
@@ -1091,7 +1148,10 @@ export function createDdlReviewViewer(root, {
     setScope(names.includes(previous) ? scope : 'all');
   });
   group.addEventListener('change', () => setScope('group'));
-  external.addEventListener('change', render);
+  external.addEventListener('change', () => {
+    saveSettings();
+    render();
+  });
   shell.addEventListener('keydown', event => {
     if (event.key !== 'Escape' || dialog.open) return;
     if (selectedEdge !== null) selectEdge(selectedEdge);
@@ -1100,6 +1160,7 @@ export function createDdlReviewViewer(root, {
   shell.lang = locale;
   localeSelect.addEventListener('change', () => {
     locale = localeSelect.value;
+    saveSettings();
     shell.lang = locale;
     for (const update of translations) update();
     updateMenuButton();

@@ -1,4 +1,19 @@
-import { expect, test } from '@playwright/test';
+import { expect, test as base } from '@playwright/test';
+import metadata from '../package.json' with { type: 'json' };
+
+const viewerTitle = `DDL Review v${metadata.version}`;
+
+const test = base.extend({
+  page: async ({ page }, use) => {
+    await page.addInitScript(() => {
+      for (const mode of ['standalone', 'embedded']) {
+        const key = 'ddl-review:v1:' + mode + ':settings';
+        if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify({ locale: 'ja' }));
+      }
+    });
+    await use(page);
+  },
+});
 
 test('reviews a schema and opens a local SQL file without sending it over HTTP', async ({ page }) => {
   const errors = [];
@@ -171,7 +186,7 @@ test('toggles the desktop menu and remembers its state across viewport changes',
   const sidebar = page.getByRole('complementary', { name: 'テーブル一覧' });
   const canvas = page.locator('.graph-canvas');
   await expect(menu).toHaveAccessibleName('テーブルメニューを閉じる');
-  const headerTitle = page.getByRole('heading', { name: 'DDL Review', exact: true });
+  const headerTitle = page.getByRole('heading', { name: viewerTitle, exact: true });
   const [menuBox, titleBox] = await Promise.all([menu.boundingBox(), headerTitle.boundingBox()]);
   expect(titleBox.x - menuBox.x - menuBox.width).toBeCloseTo(9, 0);
   await expect(sidebar).toBeVisible();
@@ -343,8 +358,8 @@ test('moves the selected relationship with its table and leaves other relationsh
 
 test('keeps a dragged card in view as the canvas opens beyond its top and right edges', async ({ page }) => {
   await page.goto('/');
-  await expect(page).toHaveTitle('DDL Review');
-  await expect(page.getByRole('heading', { name: 'DDL Review', exact: true })).toBeVisible();
+  await expect(page).toHaveTitle(viewerTitle);
+  await expect(page.getByRole('heading', { name: viewerTitle, exact: true })).toBeVisible();
   const header = await page.locator('.page-header').boundingBox();
   expect(header.height).toBeLessThanOrEqual(44);
   await page.getByRole('button', { name: 'すべて', exact: true }).click();
@@ -613,4 +628,51 @@ test('filters the table list and diagram by schema alongside subsystem and name'
   });
   await expect(schema).toBeHidden();
   await expect(titles).toHaveText(['example']);
+});
+
+base('defaults to English and restores settings and dragged tables in a reopened browser context', async ({ browser, baseURL }) => {
+  const original = await browser.newContext({ baseURL });
+  const page = await original.newPage();
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: viewerTitle })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Open repository on GitHub' })).toHaveAttribute('href', 'https://github.com/mk3008/ddl-review-sdk');
+  await expect(page.getByRole('button', { name: 'Reset table layout' })).toBeDisabled();
+  await page.locator('.viewer-settings summary').click();
+  const language = page.getByRole('combobox', { name: 'Language' });
+  await expect(language).toHaveValue('en');
+  await page.getByRole('button', { name: 'Physical name', exact: true }).click();
+  await page.getByRole('checkbox', { name: 'References outside scope' }).uncheck();
+  await language.selectOption('ja');
+
+  const card = p => p.locator('.table-card').filter({ has: p.getByRole('button', { name: 'rooms', exact: true }) });
+  const position = p => card(p).evaluate(node => [node.style.left, node.style.top]);
+  const before = await position(page);
+  const box = await card(page).locator('.table-title').boundingBox();
+  await page.mouse.move(box.x + 15, box.y + 12);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 65, box.y + 52, { steps: 4 });
+  await page.mouse.up();
+  const dragged = await position(page);
+  expect(dragged).not.toEqual(before);
+
+  const storageState = await original.storageState();
+  expect(JSON.stringify(storageState)).not.toContain('booking.rooms');
+  await original.close();
+  const reopened = await browser.newContext({ baseURL, storageState });
+  try {
+    const restored = await reopened.newPage();
+    await restored.goto('/');
+    expect(await position(restored)).toEqual(dragged);
+    await restored.locator('.viewer-settings summary').click();
+    await expect(restored.getByRole('combobox', { name: '言語' })).toHaveValue('ja');
+    await expect(restored.getByRole('button', { name: '物理名', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await expect(restored.getByRole('checkbox', { name: '範囲外の参照先' })).not.toBeChecked();
+    await restored.getByRole('button', { name: 'テーブル配置を初期化' }).click();
+    expect(await position(restored)).toEqual(before);
+    await restored.reload();
+    expect(await position(restored)).toEqual(before);
+    await expect(restored.getByRole('button', { name: 'テーブル配置を初期化' })).toBeDisabled();
+  } finally {
+    await reopened.close();
+  }
 });

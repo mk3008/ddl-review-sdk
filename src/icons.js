@@ -8,5 +8,7 @@ import minus from 'lucide-static/icons/minus.svg?raw';
 import plus from 'lucide-static/icons/plus.svg?raw';
 import menu from 'lucide-static/icons/menu.svg?raw';
 import maximize from 'lucide-static/icons/maximize.svg?raw';
+import rotateCcw from 'lucide-static/icons/rotate-ccw.svg?raw';
+import github from './github.svg?raw';
 
-export const icons = { folderOpen, fileCode, triangleAlert, settings, chevronDown, close, minus, plus, maximize, menu };
+export const icons = { folderOpen, fileCode, triangleAlert, settings, chevronDown, close, minus, plus, maximize, menu, rotateCcw, github };

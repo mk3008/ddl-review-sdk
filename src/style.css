@@ -461,3 +461,13 @@
 .ddl-review.embedded .sidebar { max-height: 100%; }
 .ddl-review.embedded .graph { height: 100%; }
 .ddl-review.embedded .viewport { flex: 1; height: auto; min-height: 0; }
+
+.ddl-review .repository-link {
+  width: 34px;
+  height: 32px;
+  border-radius: 6px;
+  color: inherit;
+}
+.ddl-review .repository-link:hover { background: #364b6b; }
+.ddl-review .repository-link svg { fill: currentColor; }
+.ddl-review .zoom-bar button:disabled { cursor: default; }
