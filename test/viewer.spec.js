@@ -58,7 +58,7 @@ test('reviews a schema and opens a local SQL file without sending it over HTTP',
     bubble.y >= target.y + target.height || target.y >= bubble.y + bubble.height).toBe(true);
   await expect(page.locator('.popover button')).toHaveCount(1);
   await page.getByRole('button', { name: 'DDLを表示', exact: true }).click();
-  await expect(page.getByRole('dialog')).toContainText('COMMENT ON COLUMN service.requests.reservation_id');
+  await expect(page.getByRole('textbox', { name: 'DDL', exact: true })).toHaveValue(/COMMENT ON COLUMN service.requests.reservation_id/);
   await page.getByRole('button', { name: '閉じる', exact: true }).click();
   const before = await page.locator('.edge-active .edge-line').getAttribute('d');
   await page.getByRole('button', { name: 'requestsの列を折りたたむ' }).click();
@@ -95,6 +95,41 @@ test('reviews a schema and opens a local SQL file without sending it over HTTP',
   await expect(page.locator('.source-name')).toHaveText('example.sql');
   expect(errors).toEqual([]);
   expect(sends).toEqual([]);
+});
+
+test('applies edited DDL locally and leaves the diagram intact on errors or cancel', async ({ page }) => {
+  await page.goto('/');
+  const requests = [];
+  page.on('request', request => requests.push(request.url()));
+  const show = page.getByRole('button', { name: 'DDLを表示' });
+  const dialog = page.getByRole('dialog');
+  const editor = dialog.getByRole('textbox', { name: 'DDL', exact: true });
+  const apply = dialog.getByRole('button', { name: '適用', exact: true });
+  const cards = page.locator('.table-card .table-title');
+
+  await show.click();
+  await expect(editor).toBeFocused();
+  const previous = await cards.allTextContents();
+  const broken = 'CREATE TABLE broken (';
+  await editor.fill(broken);
+  await apply.click();
+  await expect(dialog.getByRole('alert')).toBeVisible();
+  await expect(editor).toHaveValue(broken);
+  await expect(cards).toHaveText(previous);
+
+  const next = 'CREATE TABLE review_entry (id INTEGER PRIMARY KEY);';
+  await editor.fill(next);
+  await apply.click();
+  await expect(dialog).toBeHidden();
+  await expect(cards).toHaveText(['review_entry']);
+  await show.click();
+  await expect(editor).toHaveValue(next);
+  await editor.fill('CREATE TABLE discarded (id INTEGER);');
+  await dialog.getByRole('button', { name: '閉じる', exact: true }).click();
+  await expect(cards).toHaveText(['review_entry']);
+  await show.click();
+  await expect(editor).toHaveValue(next);
+  expect(requests).toEqual([]);
 });
 
 test('shows the mobile table menu in a drawer without narrowing the canvas', async ({ page }) => {
@@ -175,7 +210,7 @@ test('embeds the bundled SDK with a host-supplied path and no file picker', asyn
   await page.route('**/host.js', route => route.fulfill({
     contentType: 'application/javascript',
     body: `import {createDdlReviewViewer} from '/sdk.js';
-      const viewer = createDdlReviewViewer(document.querySelector('#sdk'), {openFile:false, embedded:true, title:'ER', onClose: () => viewer.destroy()});
+      const viewer = createDdlReviewViewer(document.querySelector('#sdk'), {embedded:true, title:'ER', onClose: () => viewer.destroy()});
       viewer.setDDL({sql:'CREATE TABLE entries (id INTEGER PRIMARY KEY); ALTER TABLE entries ADD COLUMN label TEXT;', sourceName:'db/schema.sql', dialect:'sqlite'});
       `,
   }));
@@ -184,12 +219,15 @@ test('embeds the bundled SDK with a host-supplied path and no file picker', asyn
   }
   await page.goto('/embedded');
   await expect(page.getByRole('button', { name: 'ファイルを開く' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'DDLを表示' })).toHaveCount(0);
   await expect(page.locator('.source-name')).toHaveText('db/schema.sql');
   await expect(page.getByRole('heading', { name: 'ER', exact: true })).toBeVisible();
   await expect(page.getByRole('status')).toContainText('未反映の ALTER TABLE');
   await page.getByRole('button', { name: '確認事項 1件' }).click();
   await page.getByRole('button', { name: '1行' }).click();
   await expect(page.getByRole('dialog')).toContainText('ADD COLUMN label TEXT');
+  await expect(page.getByRole('textbox', { name: 'DDL', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '適用', exact: true })).toHaveCount(0);
   await page.getByRole('button', { name: '閉じる', exact: true }).click();
   await expect(page.locator('.table-title')).toHaveText('entries');
   await page.getByRole('button', { name: '初期ページに戻る' }).click();

@@ -5,8 +5,10 @@ export interface DdlInput {
 }
 
 export interface ViewerOptions {
-  /** Defaults to true. Set false when the host supplies the DDL. */
+  /** Show the file picker. Defaults to true in standalone mode and false in embedded mode. */
   openFile?: boolean;
+  /** Show the DDL editor. Defaults to true in standalone mode and false in embedded mode. */
+  editDDL?: boolean;
   /** Title in the viewer header. */
   title?: string;
   /** Fill the host container and use its optional theme variables. */

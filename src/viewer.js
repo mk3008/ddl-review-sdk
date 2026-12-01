@@ -86,7 +86,9 @@ function labelIconButton(control, label) {
   control.title = label;
 }
 
-export function createDdlReviewViewer(root, { openFile = true, title: headingTitle = 'DDL Review', embedded = false, onClose } = {}) {
+export function createDdlReviewViewer(root, {
+  embedded = false, openFile = !embedded, editDDL = !embedded, title: headingTitle = 'DDL Review', onClose,
+} = {}) {
   let locale = 'ja';
   const t = (key, ...values) => translate(locale, key, ...values);
   const translations = [];
@@ -192,7 +194,7 @@ export function createDdlReviewViewer(root, { openFile = true, title: headingTit
   let layout;
   let cards = new Map();
   let visibleEdges = [];
-  let currentSource = '';
+  let currentInput = { sql: '' };
   let generation = 0;
   let destroyed = false;
   const folded = new Set();
@@ -202,9 +204,9 @@ export function createDdlReviewViewer(root, { openFile = true, title: headingTit
   const rowNodes = new Map();
   let openedFromList = false;
 
-  const ddlButton = iconAction(icons.fileCode, 'showDdl', () => showSource({ line: 1, text: currentSource }), { disabled: '' });
   const diagnosticsButton = iconButton(icons.triangleAlert, t('issueCount', 0), showDiagnostics, { hidden: '' });
-  const headerActions = element('div', { class: 'header-actions' }, diagnosticsButton, ddlButton);
+  const headerActions = element('div', { class: 'header-actions' }, diagnosticsButton);
+  if (editDDL) headerActions.append(iconAction(icons.fileCode, 'showDdl', showEditor));
   if (onClose) headerActions.append(iconAction(icons.close, 'goBack', onClose));
   if (openFile) {
     const file = element('input', { type: 'file', accept: '.sql,.ddl,text/plain,application/sql', hidden: '' });
@@ -254,25 +256,29 @@ export function createDdlReviewViewer(root, { openFile = true, title: headingTit
   narrow.addEventListener('change', placeSidebar);
 
   let currentError = null;
+  function errorMessage(error) {
+    return error instanceof SchemaError ? error.text(locale) : error.message;
+  }
+
   function reportError(error) {
     currentError = error;
-    const message = error instanceof SchemaError ? error.text(locale) : error.message;
+    const message = errorMessage(error);
     status.textContent = model ? message + ' ' + t('previousDiagram') : message;
     status.hidden = false;
   }
 
-  function setDDL({ sql, sourceName: name = '', dialect }) {
+  function setDDL({ sql, sourceName: name = '', dialect }, notifyError = reportError) {
     if (destroyed) throw new Error('This viewer has been destroyed.');
     generation++;
     let next;
     try {
       next = parseSchema(sql.replace(/^\uFEFF/, ''), { dialect });
     } catch (error) {
-      reportError(error);
+      notifyError(error);
       throw error;
     }
     model = next;
-    currentSource = sql;
+    currentInput = { sql, sourceName: name, dialect };
     sourceName.textContent = name;
     sourceName.title = name;
     const schemas = [...new Set([...model.tables.values()].map(table => table.schema))].sort();
@@ -289,7 +295,6 @@ export function createDdlReviewViewer(root, { openFile = true, title: headingTit
     placements.clear();
     status.hidden = true;
     currentError = null;
-    ddlButton.disabled = false;
     diagnosticsButton.hidden = !model.diagnostics.length;
     labelIconButton(diagnosticsButton, t('issueCount', model.diagnostics.length));
     render();
@@ -747,6 +752,34 @@ export function createDdlReviewViewer(root, { openFile = true, title: headingTit
     position.toggleAttribute('data-tail', aligned);
     position.style.setProperty('--arrow-top', tailY + 'px');
     position.style.setProperty('--arrow-left', tailX + 'px');
+  }
+
+  function showEditor() {
+    dialogTitle.textContent = t('editDdl');
+    const input = element('textarea', { 'aria-label': 'DDL', spellcheck: 'false', wrap: 'off' });
+    input.value = currentInput.sql;
+    const error = element('p', { class: 'ddl-editor-error', role: 'alert', hidden: '' });
+    const submit = element('button', { type: 'submit' }, t('applyDdl'));
+    const form = element('form', { class: 'ddl-editor' }, input, error, element('footer', {}, submit));
+    form.addEventListener('submit', event => {
+      event.preventDefault();
+      input.removeAttribute('aria-invalid');
+      error.hidden = true;
+      try {
+        setDDL({ ...currentInput, sql: input.value }, problem => {
+          error.textContent = errorMessage(problem);
+          error.hidden = false;
+          input.setAttribute('aria-invalid', 'true');
+        });
+        dialog.close();
+      } catch (problem) {
+        if (error.hidden) throw problem;
+        input.focus();
+      }
+    });
+    dialogBody.replaceChildren(form);
+    dialog.showModal();
+    input.focus();
   }
 
   function showSource(source) {

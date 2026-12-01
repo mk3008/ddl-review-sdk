@@ -337,6 +337,25 @@
 .ddl-review .dialog-body { max-height: 65vh; overflow: auto; margin-top: 10px; }
 .ddl-review .dialog-body pre { font: 13px/1.65 ui-monospace, monospace; margin: 0; padding: 11px; background: var(--panel); }
 .ddl-review .dialog-body p { padding: 6px 0; overflow-wrap: anywhere; }
+.ddl-review .ddl-editor textarea {
+  box-sizing: border-box;
+  display: block;
+  width: 100%;
+  height: min(40dvh, 420px);
+  min-height: 100px;
+  padding: 9px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--panel);
+  color: var(--ink);
+  font: 13px/1.6 ui-monospace, monospace;
+  resize: vertical;
+}
+.ddl-review .ddl-editor textarea:focus-visible { outline: 2px solid var(--blue-emphasis); outline-offset: -2px; }
+.ddl-review .ddl-editor-error { color: #a32424; }
+.ddl-review .ddl-editor footer { display: flex; justify-content: end; margin-top: 8px; }
+.ddl-review .ddl-editor button[type=submit] { background: var(--blue); border-color: var(--blue); color: white; font-weight: 650; }
+
 
 .ddl-review .viewer-settings {
   flex: none;
