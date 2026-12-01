@@ -308,6 +308,39 @@ test('lays out coarse tables first and drags cards and the canvas independently'
   await expect(page.locator('.popover strong')).toHaveText('客室名');
 });
 
+test('moves the selected relationship with its table and leaves other relationships intact', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'すべて', exact: true }).click();
+  const edge = page.getByRole('button', { name: / · id → room_id$/ });
+  await edge.press('Enter');
+  const diagram = await page.evaluateHandle(() => {
+    const selected = document.querySelector('.edge-active');
+    const unrelated = [...document.querySelectorAll('.edge')];
+    return {
+      controls: [...document.querySelectorAll('.edges, .edges *')],
+      unrelated: unrelated.map(node => [node, node.outerHTML]),
+      path: selected.querySelector('.edge-line').getAttribute('d'),
+      sourceY: selected.querySelector('.edge-label').getAttribute('y'),
+    };
+  });
+  const card = page.getByRole('article').filter({ has: page.getByRole('button', { name: '客室', exact: true }) });
+  const title = await card.locator('.table-title').boundingBox();
+  await page.mouse.move(title.x + 20, title.y + 12);
+  await page.mouse.down();
+  await page.mouse.move(title.x + 45, title.y + 50, { steps: 3 });
+  await page.mouse.up();
+  await expect(edge).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.relation-popover')).toBeVisible();
+  const line = await edge.locator('.edge-line').getAttribute('d');
+  expect(line).not.toBe(await diagram.evaluate(before => before.path));
+  await expect(edge.locator('.edge-hit')).toHaveAttribute('d', line);
+  expect(await edge.locator('.edge-label').first().getAttribute('y'))
+    .not.toBe(await diagram.evaluate(before => before.sourceY));
+  expect(await diagram.evaluate(before => before.controls.every(node => node.isConnected) &&
+    before.unrelated.length > 0 && before.unrelated.every(([node, html]) => node.outerHTML === html))).toBe(true);
+  await diagram.dispose();
+});
+
 test('keeps a dragged card in view as the canvas opens beyond its top and right edges', async ({ page }) => {
   await page.goto('/');
   await expect(page).toHaveTitle('DDL Review');
@@ -456,6 +489,11 @@ test('anchors single-column keys to rows and composite keys to table headers', a
   expect(single.paths[0].start).toBeCloseTo(single.rows.id, 0);
   expect(single.paths[0].end).toBeCloseTo(single.rows.parent_id, 0);
 
+  const controls = await page.evaluateHandle(() =>
+    [...document.querySelectorAll('.table-entry, .table-card, .column, [data-edge]')],
+  );
+  const edgeOrder = () => page.locator('.edges [data-edge]').evaluateAll(nodes => nodes.map(node => node.dataset.edge));
+  const initialOrder = await edgeOrder();
   await card.locator('.column[title=label]').click();
   const popup = page.locator('.popover .sample-block');
   await expect(popup.locator('.sample-caption')).toHaveText('サンプル');
@@ -497,6 +535,7 @@ test('anchors single-column keys to rows and composite keys to table headers', a
   await expect(relation).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('.column.highlighted')).toHaveCount(0);
   await expect(relation).toBeFocused();
+  expect((await edgeOrder()).at(-1)).toBe(await relation.getAttribute('data-edge'));
   await expect(relation).toHaveCSS('outline-style', 'none');
   await expect(relation.locator('.edge-line')).toHaveCSS('stroke-width', '2.7px');
   await expect(selfRelation).toHaveClass(/edge-muted/);
@@ -517,6 +556,9 @@ test('anchors single-column keys to rows and composite keys to table headers', a
   await page.keyboard.press('Escape');
   await expect(mapping).toHaveCount(0);
   await expect(page.locator('.edge-active, .edge-muted')).toHaveCount(0);
+  expect(await edgeOrder()).toEqual(initialOrder);
+  expect(await controls.evaluate(nodes => nodes.every(node => node.isConnected))).toBe(true);
+  await controls.dispose();
 
   await page.getByRole('button', { name: 'entryの列を折りたたむ' }).click();
   await expect(selfRelation.locator('.edge-line')).toHaveCount(1);

@@ -95,3 +95,21 @@ CREATE TABLE typeless (value);`;
   const { edges } = parseSchema(sql, { dialect: 'sqlite' });
   assert.deepEqual(edges.map(edge => edge.toMultiplicity), ['0..1', '1', '0..1', '1', '1']);
 });
+
+test('retains quoted names, type arguments and type namespaces across snapshot statements', () => {
+  const input = `CREATE TABLE "One;Table" ("A" INTEGER PRIMARY KEY, Plain TEXT, flags TEXT[]);
+CREATE TABLE Ref (
+  "A" INTEGER REFERENCES "One;Table"("A"), Label TEXT, amount NUMERIC(10, 2),
+  external_type custom.thing, spare
+);`;
+  const model = parseSchema(input, { dialect: 'sqlite' });
+  assert.equal(model.diagnostics.length, 0);
+  assert.deepEqual(model.edges[0].toColumns, ['A']);
+  const columns = table(model, 'public.ref').columns;
+  assert.deepEqual([...columns.values()].map(column => [column.name, column.type]), [
+    ['A', 'integer'], ['label', 'text'], ['amount', 'numeric(10, 2)'],
+    ['external_type', '"custom".thing'], ['spare', ''],
+  ]);
+  assert.equal(table(model, 'public."One;Table"').columns.get('flags').type, 'TEXT[]');
+  assert.equal(model.edges[0].source.line, 2);
+});
