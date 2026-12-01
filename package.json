@@ -28,7 +28,7 @@
   "dependencies": {
     "@dagrejs/dagre": "3.1.4",
     "lucide-static": "1.84.0",
-    "rawsql-ts": "0.32.0"
+    "rawsql-ts": "0.32.1"
   },
   "devDependencies": {
     "@playwright/test": "1.65.1",
