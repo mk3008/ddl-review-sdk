@@ -305,3 +305,72 @@ test('switches UI language from the settings dropdown without changing DDL names
   await expect(page.getByRole('button', { name: 'ファイルを開く' })).toBeVisible();
   await expect(page.locator('.popover strong')).toHaveText('guest_name');
 });
+
+test('anchors self references and composite foreign keys to all participating rows', async ({ page }) => {
+  await page.goto('/');
+  await page.locator('input[type=file]').setInputFiles({
+    name: 'references.sql', mimeType: 'application/sql',
+    buffer: Buffer.from(`
+      CREATE TABLE category (
+        id INTEGER PRIMARY KEY,
+        label TEXT,
+        parent_id INTEGER REFERENCES category(id)
+      );
+      CREATE TABLE entry (
+        tenant_id INTEGER NOT NULL,
+        id INTEGER NOT NULL,
+        label TEXT,
+        parent_id INTEGER,
+        PRIMARY KEY (tenant_id, id),
+        FOREIGN KEY (tenant_id, parent_id) REFERENCES entry(tenant_id, id)
+      );
+      CREATE TABLE note (
+        entry_tenant INTEGER,
+        entry_id INTEGER,
+        FOREIGN KEY (entry_tenant, entry_id) REFERENCES entry(tenant_id, id)
+      );
+    `),
+  });
+  await expect(page.locator('.table-card')).toHaveCount(3);
+  const graph = await page.evaluate(() => {
+    const transform = document.querySelector('.graph-stage').getBoundingClientRect();
+    const edges = [...document.querySelectorAll('.edges g')];
+    return edges.map(edge => {
+      const title = edge.querySelector('title').textContent;
+      const table = title.startsWith('id ') ? 'category' : 'entry';
+      const card = [...document.querySelectorAll('.table-card')].find(card => card.querySelector('.table-title').textContent === table);
+      const rows = Object.fromEntries([...card.querySelectorAll('.column')].map(row => [
+        row.title,
+        (row.getBoundingClientRect().top + row.getBoundingClientRect().height / 2 - transform.top) / (card.getBoundingClientRect().width / card.offsetWidth),
+      ]));
+      const paths = [...edge.querySelectorAll('.edge-line')].map(path => ({
+        start: path.getPointAtLength(0).y,
+        end: path.getPointAtLength(path.getTotalLength()).y,
+        arrow: path.hasAttribute('marker-end'),
+      }));
+      return { title, rows, paths, labels: edge.querySelectorAll('.edge-label').length };
+    });
+  });
+  const single = graph.find(edge => edge.title === 'id → parent_id');
+  expect(single.paths).toHaveLength(1);
+  expect(single.paths[0].start).toBeCloseTo(single.rows.id, 0);
+  expect(single.paths[0].end).toBeCloseTo(single.rows.parent_id, 0);
+
+  const composite = graph.find(edge => edge.title === 'tenant_id → tenant_id\nid → parent_id');
+  expect(composite.paths).toHaveLength(5);
+  expect(composite.paths[0].start).toBeCloseTo(composite.rows.tenant_id - 5, 0);
+  expect(composite.paths[1].start).toBeCloseTo(composite.rows.id, 0);
+  expect(composite.paths[2].end).toBeCloseTo(composite.rows.tenant_id + 5, 0);
+  expect(composite.paths[3].end).toBeCloseTo(composite.rows.parent_id, 0);
+  expect(composite.paths.filter(path => path.arrow)).toHaveLength(2);
+  expect(composite.labels).toBe(2);
+
+  const crossTable = graph.find(edge => edge.title === 'tenant_id → entry_tenant\nid → entry_id');
+  expect(crossTable.paths).toHaveLength(5);
+  expect(crossTable.paths[0].start).toBeCloseTo(crossTable.rows.tenant_id, 0);
+  expect(crossTable.paths[1].start).toBeCloseTo(crossTable.rows.id, 0);
+  await page.getByRole('button', { name: 'entryの列を折りたたむ' }).click();
+  await expect(page.locator('.edges g').filter({ hasText: 'tenant_id → tenant_id' }).locator('.edge-line')).toHaveCount(1);
+  await page.getByRole('button', { name: 'entryの列を展開する' }).click();
+  await expect(page.locator('.edges g').filter({ hasText: 'tenant_id → tenant_id' }).locator('.edge-line')).toHaveCount(5);
+});

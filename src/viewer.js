@@ -389,13 +389,12 @@ export function createDdlReviewViewer(root, { openFile = true, title: headingTit
       const active = isActive(edge);
       const dashed = cards.get(edge.from).external || cards.get(edge.to).external;
       const edgeGroup = svg('g', { class: active ? 'edge-active' : 'edge' });
-      edgeGroup.append(
-        svg('title', {}, `${edge.toColumns.join(', ')} → ${edge.fromColumns.join(', ')}`),
-        svg('path', {
-          class: dashed ? 'edge-line dashed' : 'edge-line',
-          d: route.path, 'marker-end': `url(#${prefix}-${active ? 'active' : 'normal'})`,
-        }),
-      );
+      edgeGroup.append(svg('title', {}, edge.toColumns.map((name, i) => `${name} → ${edge.fromColumns[i]}`).join('\n')));
+      for (const { d, arrow } of route.paths) {
+        const path = svg('path', { class: dashed ? 'edge-line dashed' : 'edge-line', d });
+        if (arrow) path.setAttribute('marker-end', `url(#${prefix}-${active ? 'active' : 'normal'})`);
+        edgeGroup.append(path);
+      }
       for (const [i, value] of [edge.toMultiplicity, edge.fromMultiplicity].entries()) {
         const [x, y] = route.labels[i];
         edgeGroup.append(svg('text', { x, y, class: 'edge-label' }, value));
@@ -641,7 +640,9 @@ export function createDdlReviewViewer(root, { openFile = true, title: headingTit
     const nodes = [...layout.nodes.entries()];
     const left = Math.min(...nodes.map(([, node]) => node.x)) - 52;
     const top = Math.min(...nodes.map(([, node]) => node.y)) - 38;
-    const right = Math.max(...nodes.map(([, node]) => node.x + cardWidth)) + 52;
+    const right = Math.max(...nodes.map(([id, node]) =>
+      node.x + cardWidth + Math.max(52, (layout.loopSpace.get(id) ?? 0) + 8),
+    ));
     const bottom = Math.max(...nodes.map(([id, node]) => node.y + cards.get(id).metrics.height)) + 38;
     zoom = Math.max(minimum, Math.min(1, (canvas.clientWidth - 14) / (right - left),
       (canvas.clientHeight - 55) / (bottom - top)));
