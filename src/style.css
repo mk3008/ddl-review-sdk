@@ -229,6 +229,11 @@
   font-size: 12px;
   line-height: 22px;
 }
+.ddl-review .relation-popover table { width: 100%; margin-top: 6px; border-collapse: collapse; font-size: 12px; }
+.ddl-review .relation-popover :is(th, td) { padding: 4px 3px; text-align: left; overflow-wrap: anywhere; }
+.ddl-review .relation-popover thead { background: var(--blue-soft); }
+.ddl-review .relation-popover tbody tr + tr { border-top: 1px solid var(--line); }
+.ddl-review .relation-popover td[aria-hidden] { text-align: center; width: 1.5em; color: var(--muted); }
 .ddl-review .popover .sample-block { margin-top: 7px; }
 .ddl-review .popover .sample-values li { padding: 3px 0; overflow-wrap: anywhere; white-space: pre-wrap; }
 .ddl-review .boundary-info { height: 25px; border-top: 1px solid var(--line); }

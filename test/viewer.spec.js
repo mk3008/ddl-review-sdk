@@ -306,7 +306,7 @@ test('switches UI language from the settings dropdown without changing DDL names
   await expect(page.locator('.popover strong')).toHaveText('guest_name');
 });
 
-test('anchors self references and composite foreign keys to all participating rows', async ({ page }) => {
+test('anchors single-column keys to rows and composite keys to table headers', async ({ page }) => {
   await page.goto('/');
   await page.locator('input[type=file]').setInputFiles({
     name: 'references.sql', mimeType: 'application/sql',
@@ -355,7 +355,9 @@ test('anchors self references and composite foreign keys to all participating ro
         end: path.getPointAtLength(path.getTotalLength()).y,
         arrow: path.hasAttribute('marker-end'),
       }));
-      return { title, rows, paths, labels: edge.querySelectorAll('.edge-label').length };
+      const header = card.querySelector('header').getBoundingClientRect();
+      const headerY = (header.top + header.height / 2 - transform.top) / (card.getBoundingClientRect().width / card.offsetWidth);
+      return { title, rows, headerY, paths, labels: edge.querySelectorAll('.edge-label').length };
     });
   });
   const single = graph.find(edge => edge.title === 'id → parent_id');
@@ -371,18 +373,15 @@ test('anchors self references and composite foreign keys to all participating ro
   await page.getByRole('button', { name: '説明を閉じる' }).click();
 
   const composite = graph.find(edge => edge.title === 'tenant_id → tenant_id\nid → parent_id');
-  expect(composite.paths).toHaveLength(5);
-  expect(composite.paths[0].start).toBeCloseTo(composite.rows.tenant_id - 5, 0);
-  expect(composite.paths[1].start).toBeCloseTo(composite.rows.id, 0);
-  expect(composite.paths[2].end).toBeCloseTo(composite.rows.tenant_id + 5, 0);
-  expect(composite.paths[3].end).toBeCloseTo(composite.rows.parent_id, 0);
-  expect(composite.paths.filter(path => path.arrow)).toHaveLength(2);
+  expect(composite.paths).toHaveLength(1);
+  expect(composite.paths[0].start).toBeCloseTo(composite.headerY - 8, 0);
+  expect(composite.paths[0].end).toBeCloseTo(composite.headerY + 6, 0);
+  expect(composite.paths[0].arrow).toBe(true);
   expect(composite.labels).toBe(2);
 
   const crossTable = graph.find(edge => edge.title === 'tenant_id → entry_tenant\nid → entry_id');
-  expect(crossTable.paths).toHaveLength(5);
-  expect(crossTable.paths[0].start).toBeCloseTo(crossTable.rows.tenant_id, 0);
-  expect(crossTable.paths[1].start).toBeCloseTo(crossTable.rows.id, 0);
+  expect(crossTable.paths).toHaveLength(1);
+  expect(crossTable.paths[0].start).toBeCloseTo(crossTable.headerY - 1, 0);
 
   const relation = page.getByRole('button', { name: /^entry → note · / });
   const selfRelation = page.getByRole('button', { name: /^entry → entry · / });
@@ -394,17 +393,20 @@ test('anchors self references and composite foreign keys to all participating ro
   await expect(relation).toHaveAttribute('aria-pressed', 'true');
   await expect(selfRelation).toHaveClass(/edge-muted/);
   await expect(page.locator('.edge-active')).toHaveCount(1);
-  await expect(page.locator('.popover')).toHaveCount(0);
+  const mapping = page.getByRole('table', { name: '列の対応' });
+  await expect(mapping.locator('tbody tr')).toHaveText(['tenant_id→entry_tenant', 'id→entry_id']);
   await selfRelation.focus();
   await page.keyboard.press('Enter');
   await expect(selfRelation).toHaveAttribute('aria-pressed', 'true');
   await expect(relation).toHaveClass(/edge-muted/);
+  await expect(mapping.locator('tbody tr')).toHaveText(['tenant_id→tenant_id', 'id→parent_id']);
   await expect(page.locator('.edge-active')).toHaveCount(1);
   await page.keyboard.press('Escape');
+  await expect(mapping).toHaveCount(0);
   await expect(page.locator('.edge-active, .edge-muted')).toHaveCount(0);
 
   await page.getByRole('button', { name: 'entryの列を折りたたむ' }).click();
-  await expect(page.locator('.edges g').filter({ hasText: 'tenant_id → tenant_id' }).locator('.edge-line')).toHaveCount(1);
+  await expect(selfRelation.locator('.edge-line')).toHaveCount(1);
   await page.getByRole('button', { name: 'entryの列を展開する' }).click();
-  await expect(page.locator('.edges g').filter({ hasText: 'tenant_id → tenant_id' }).locator('.edge-line')).toHaveCount(5);
+  await expect(selfRelation.locator('.edge-line')).toHaveCount(1);
 });
