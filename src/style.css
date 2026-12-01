@@ -141,9 +141,10 @@
 .ddl-review .edge-hit { fill: none; stroke: transparent; stroke-width: 16px; vector-effect: non-scaling-stroke; pointer-events: stroke; cursor: pointer; }
 .ddl-review .edge-label { pointer-events: visiblePainted; cursor: pointer; }
 .ddl-review .edge-muted { opacity: .25; }
-.ddl-review .edges [data-edge]:focus-visible .edge-line { stroke: var(--blue-emphasis); stroke-width: 2.7px; }
+.ddl-review .edges [data-edge]:focus-visible { outline: none; }
 .ddl-review .edge-line { stroke: #7187aa; fill: none; stroke-width: 1.5px; }
-.ddl-review .edge-active .edge-line { stroke: var(--blue-emphasis); stroke-width: 2.7px; }
+.ddl-review .edge-active .edge-line,
+.ddl-review .edges [data-edge]:focus-visible .edge-line { stroke: var(--blue-emphasis); stroke-width: 2.7px; }
 .ddl-review .edge-line.dashed { stroke-dasharray: 6 4; }
 .ddl-review .edge-label {
   font-size: 12px;
@@ -233,7 +234,7 @@
 .ddl-review .relation-popover :is(th, td) { padding: 4px 3px; text-align: left; overflow-wrap: anywhere; }
 .ddl-review .relation-popover thead { background: var(--blue-soft); }
 .ddl-review .relation-popover tbody tr + tr { border-top: 1px solid var(--line); }
-.ddl-review .relation-popover td[aria-hidden] { text-align: center; width: 1.5em; color: var(--muted); }
+.ddl-review .relation-popover :is(th, td) + :is(th, td) { padding-left: 12px; }
 .ddl-review .popover .sample-block { margin-top: 7px; }
 .ddl-review .popover .sample-values li { padding: 3px 0; overflow-wrap: anywhere; white-space: pre-wrap; }
 .ddl-review .boundary-info { height: 25px; border-top: 1px solid var(--line); }

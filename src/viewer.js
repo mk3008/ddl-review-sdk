@@ -420,7 +420,6 @@ export function createDdlReviewViewer(root, { openFile = true, title: headingTit
         event.preventDefault();
         selectEdge(edge.id);
       });
-      edgeGroup.append(svg('title', {}, pairs.join('\n')));
       edgeGroup.append(
         svg('path', {
           class: dashed ? 'edge-line dashed' : 'edge-line', d: route.d,
@@ -611,14 +610,12 @@ export function createDdlReviewViewer(root, { openFile = true, title: headingTit
     );
     const heading = element('tr', {},
       element('th', { scope: 'col', title: reference.displayName }, display(reference)),
-      element('td', { 'aria-hidden': 'true' }, '→'),
       element('th', { scope: 'col', title: dependent.displayName }, display(dependent)),
     );
     const rows = edge.toColumns.map((name, i) => {
       const target = edge.fromColumns[i];
       return element('tr', {},
         element('td', { title: name }, display(reference.columns.get(name))),
-        element('td', { 'aria-hidden': 'true' }, '→'),
         element('td', { title: target }, display(dependent.columns.get(target))),
       );
     });

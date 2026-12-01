@@ -205,7 +205,7 @@ test('lays out coarse tables first and drags cards and the canvas independently'
   ]);
   expect(initialRoom.x).toBeLessThan(initialBooking.x);
   expect(initialBooking.x).toBeLessThan(initialRequest.x);
-  const linked = page.locator('.edges g').filter({ hasText: 'id → room_id' }).locator('.edge-line');
+  const linked = page.getByRole('button', { name: / · id → room_id$/ }).locator('.edge-line');
   const before = await linked.getAttribute('d');
 
   const title = await room.locator('.table-title').boundingBox();
@@ -343,7 +343,7 @@ test('anchors single-column keys to rows and composite keys to table headers', a
     const transform = document.querySelector('.graph-stage').getBoundingClientRect();
     const edges = [...document.querySelectorAll('.edges g')];
     return edges.map(edge => {
-      const title = edge.querySelector('title').textContent;
+      const title = edge.getAttribute('aria-label').split(' · ')[1].replaceAll(', ', '\n');
       const table = title.startsWith('id ') ? 'category' : 'entry';
       const card = [...document.querySelectorAll('.table-card')].find(card => card.querySelector('.table-title').textContent === table);
       const rows = Object.fromEntries([...card.querySelectorAll('.column')].map(row => [
@@ -394,12 +394,17 @@ test('anchors single-column keys to rows and composite keys to table headers', a
   await expect(selfRelation).toHaveClass(/edge-muted/);
   await expect(page.locator('.edge-active')).toHaveCount(1);
   const mapping = page.getByRole('table', { name: '列の対応' });
-  await expect(mapping.locator('tbody tr')).toHaveText(['tenant_id→entry_tenant', 'id→entry_id']);
+  await expect(mapping.getByRole('columnheader')).toHaveText(['entry', 'note']);
+  await expect(mapping.getByRole('cell')).toHaveText(['tenant_id', 'entry_tenant', 'id', 'entry_id']);
+  await expect(mapping).not.toContainText('→');
+  await expect(relation.locator('title')).toHaveCount(0);
   await selfRelation.focus();
   await page.keyboard.press('Enter');
   await expect(selfRelation).toHaveAttribute('aria-pressed', 'true');
   await expect(relation).toHaveClass(/edge-muted/);
-  await expect(mapping.locator('tbody tr')).toHaveText(['tenant_id→tenant_id', 'id→parent_id']);
+  await expect(selfRelation).toHaveCSS('outline-style', 'none');
+  await expect(selfRelation.locator('.edge-line')).toHaveCSS('stroke-width', '2.7px');
+  await expect(mapping.getByRole('cell')).toHaveText(['tenant_id', 'tenant_id', 'id', 'parent_id']);
   await expect(page.locator('.edge-active')).toHaveCount(1);
   await page.keyboard.press('Escape');
   await expect(mapping).toHaveCount(0);
