@@ -23,18 +23,14 @@ async function loadDDL(page, sql = ddl) {
   await expect(page.locator('.source-name')).toHaveText('schema.sql');
 }
 
-const preview = page => page.getByRole('switch', { name: 'Preview suggestions', exact: true });
-const subsystem = page => page.getByRole('combobox', { name: 'Subsystem', exact: true });
+const preview = page => page.getByRole('switch', { name: 'Subsystem proposals', exact: true });
+const subsystem = page => page.getByRole('group', { name: 'Subsystem', exact: true });
+const row = (page, name) => subsystem(page).getByRole('button').filter({
+  has: page.getByText(name, { exact: true }),
+});
 const card = (page, name) => page.locator('.table-card').filter({
   has: page.getByRole('button', { name, exact: true }),
 });
-
-async function choose(subsystemSelect, name) {
-  const option = subsystemSelect.getByRole('option', { name });
-  const value = await option.evaluate(node => node.value);
-  await subsystemSelect.selectOption(value);
-  return value;
-}
 
 async function graphPosition(page) {
   return page.locator('.graph-stage').evaluate(stage => ({
@@ -48,11 +44,10 @@ test('switches the membership of one subsystem and explains the change without e
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/');
   await loadDDL(page);
-  const group = subsystem(page);
-  await choose(group, /^Orders/);
-  const currentGroup = await group.inputValue();
+  const orders = row(page, 'Orders');
+  await orders.click();
   await expect(preview(page)).not.toBeChecked();
-  await expect(page.locator('.world-state')).toHaveText('Current');
+  await expect(subsystem(page).locator('.subsystem-status')).toHaveCount(0);
   await expect(page.locator('.table-entry')).toHaveText(['Purchase']);
   await expect(card(page, 'purchase_line')).toHaveClass(/boundary/);
 
@@ -61,8 +56,9 @@ test('switches the membership of one subsystem and explains the change without e
   await preview(page).focus();
   await page.keyboard.press('Space');
   await expect(preview(page)).toBeChecked();
-  await expect(page.locator('.world-state')).toHaveText('Proposed');
-  await expect(group).toHaveValue(currentGroup);
+  await expect(orders).toHaveAttribute('aria-pressed', 'true');
+  await expect(orders.locator('.subsystem-status')).toHaveText('Changed');
+  await expect(row(page, 'Undecided').locator('.subsystem-status')).toHaveCount(0);
   await expect(page.locator('.table-entry')).toHaveText(['Purchase', 'purchase_line']);
   await expect(card(page, 'purchase_line')).not.toHaveClass(/boundary/);
   await expect(card(page, 'product')).toHaveClass(/boundary/);
@@ -90,7 +86,7 @@ test('switches the membership of one subsystem and explains the change without e
   await expect(page.getByRole('table', { name: 'Column mapping' }).getByRole('cell')).toHaveText(['id', 'product_id']);
   await preview(page).click();
   await expect(page.locator('.relation-popover, .edge-active')).toHaveCount(0);
-  await expect(group).toHaveValue(currentGroup);
+  await expect(orders).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('.table-entry')).toHaveText(['Purchase']);
   await expect(card(page, 'product')).toHaveCount(0);
   expect(await graphPosition(page)).toEqual(before);
@@ -130,49 +126,52 @@ test('shows declared and proposed membership for every table in the same All vie
   expect(await graphPosition(page)).toEqual(before);
 });
 
-test('compares the public example from the diagram on mobile with the drawer closed', async ({ page }) => {
+test('switches the public example in the mobile drawer above the subsystem rows', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/?example=subsystems');
   const drawer = page.getByRole('dialog', { name: 'Table list' });
+  const open = page.getByRole('button', { name: 'Open table menu' });
+  const close = drawer.getByRole('button', { name: 'Close table menu' });
   await expect(drawer).toBeHidden();
-  await expect(preview(page)).toBeVisible();
-  await expect(preview(page)).not.toBeChecked();
-  await page.getByRole('button', { name: 'Open table menu' }).click();
-  const section = await choose(subsystem(page), /受注/);
-  if (await drawer.isVisible()) await drawer.getByRole('button', { name: 'Close table menu' }).click();
-  await preview(page).click();
-  await expect(drawer).toBeHidden();
+  await expect(preview(page)).toBeHidden();
+  await open.click();
+  const control = drawer.getByRole('switch', { name: 'Subsystem proposals' });
+  await expect(control).not.toBeChecked();
+  const toggleBox = await control.boundingBox();
+  const listBox = await subsystem(page).boundingBox();
+  expect(toggleBox.y + toggleBox.height).toBeLessThanOrEqual(listBox.y + 1);
+  await control.click();
+  await expect(drawer).toBeVisible();
+  await expect(row(page, '受注').locator('.subsystem-status')).toHaveText('Changed');
+  await row(page, '受注').click();
+  if (await drawer.isVisible()) await close.click();
   await expect(card(page, '受注明細')).not.toHaveClass(/boundary/);
-  await preview(page).click();
+  await open.click();
+  await control.click();
+  await expect(row(page, '受注')).toHaveAttribute('aria-pressed', 'true');
+  await close.click();
   await expect(card(page, '受注明細')).toHaveClass(/boundary/);
-  await page.getByRole('button', { name: 'Open table menu' }).click();
-  await expect(subsystem(page)).toHaveValue(section);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
 });
 
-test('previews a split of an existing subsystem and compares a subgroup with its original parent', async ({ page }) => {
+test('shows the two resulting subsystems of a split and preserves the original DDL', async ({ page }) => {
   await page.goto('/?example=split');
   const group = subsystem(page);
-  const summary = page.locator('.comparison-summary');
   const tags = page.locator('.table-card header .membership-tag');
   const editor = page.getByRole('textbox', { name: 'DDL', exact: true });
   await page.getByRole('button', { name: 'Show DDL' }).click();
   const original = await editor.inputValue();
   await page.getByRole('dialog').getByRole('button', { name: 'Close', exact: true }).click();
 
-  await expect(preview(page)).not.toBeChecked();
-  await expect(group.getByRole('option')).toHaveText(['販売']);
+  await expect(group.locator('.subsystem-name')).toHaveText(['販売']);
   await expect(tags).toHaveText(['販売', '販売', '販売', '販売']);
-  const parent = await group.inputValue();
   await preview(page).click();
-  await expect(group).toHaveValue(parent);
-  await expect(group.getByRole('option')).toHaveCount(3);
-  await expect(group.getByRole('option', { name: /販売.*請求.*proposed/ })).toHaveCount(1);
-  await expect(summary).toContainText('2 proposed subgroups');
-  await expect(page.locator('.table-entry')).toHaveCount(4);
-  for (const [table, family] of [['受注', '受注'], ['受注明細', '受注'], ['請求', '請求'], ['請求明細', '請求']]) {
-    await expect(card(page, table).locator('.membership-tag')).toContainText(family);
-  }
+  await expect(group.getByRole('button')).toHaveCount(2);
+  await expect(row(page, '販売')).toHaveCount(0);
+  await expect(row(page, '請求').locator('.subsystem-status')).toHaveText('New');
+  await expect(row(page, '受注').locator('.subsystem-status')).toHaveText('New');
+  await row(page, '請求').click();
+  await expect(page.locator('.table-entry')).toHaveText(['請求', '請求明細']);
   await expect(page.locator('g[data-proposal-edge="crossing"]')).toHaveCount(1);
   await card(page, '請求明細').getByRole('button', { name: '請求明細', exact: true }).click();
   const evidence = page.locator('.popover .proposal-evidence');
@@ -180,33 +179,51 @@ test('previews a split of an existing subsystem and compares a subgroup with its
   await expect(evidence.getByRole('listitem')).toHaveText(/請求明細.*請求ID.*請求/);
   await page.getByRole('button', { name: 'Close details' }).click();
 
-  const child = await choose(group, /販売.*受注.*proposed/);
-  await expect(page.locator('.table-entry')).toHaveCount(2);
-  await expect(page.locator('.table-entry', { hasText: /^受注$/ })).toBeVisible();
-  await expect(page.locator('.table-entry', { hasText: /^受注明細$/ })).toBeVisible();
-
-  // On a phone the same switch remains accessible with the table drawer closed.
-  await page.setViewportSize({ width: 390, height: 844 });
-  const drawer = page.getByRole('dialog', { name: 'Table list' });
-  await expect(drawer).toBeHidden();
+  const orders = row(page, '受注');
+  await orders.focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.table-entry')).toHaveText(['受注', '受注明細']);
   await preview(page).click();
-  await expect(summary).toHaveText('販売 · 4 tables');
+  await expect(group.locator('.subsystem-name')).toHaveText(['販売']);
+  await expect(row(page, '販売')).toHaveAttribute('aria-pressed', 'true');
   await expect(tags).toHaveText(['販売', '販売', '販売', '販売']);
-  await page.getByRole('button', { name: 'Open table menu' }).click();
-  await expect(group).toHaveValue(parent);
-  await expect(group.getByRole('option')).toHaveText(['販売']);
-  await drawer.getByRole('button', { name: 'Close table menu' }).click();
-
   await preview(page).click();
+  await expect(orders).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('.table-card:not(.boundary)')).toHaveCount(2);
-  await page.getByRole('button', { name: 'Open table menu' }).click();
-  await expect(group).toHaveValue(child);
-  await drawer.getByRole('button', { name: 'Close table menu' }).click();
   await page.getByRole('button', { name: 'Show DDL' }).click();
   await expect(editor).toHaveValue(original);
 });
 
-test('retains a proposed-only family when viewing its empty current membership', async ({ page }) => {
+test('lists the resulting groups after a split, a transfer and a merge', async ({ page }) => {
+  await page.goto('/?example=proposals');
+  const group = subsystem(page);
+  await expect(group.getByRole('button')).toHaveCount(6);
+  await expect(group.locator('.subsystem-status')).toHaveCount(0);
+  await expect(row(page, '販売')).toBeVisible();
+  await expect(row(page, '出荷明細管理')).toBeVisible();
+  await preview(page).click();
+  await expect(group.getByRole('button')).toHaveCount(6);
+  await expect(row(page, '販売')).toHaveCount(0);
+  await expect(row(page, '出荷明細管理')).toHaveCount(0);
+  for (const [name, status] of [
+    ['受注', 'New'], ['請求', 'New'], ['入荷', 'Changed'],
+    ['在庫', 'Changed'], ['出荷', 'Changed'], ['商品', 'Unchanged'],
+  ]) {
+    await expect(row(page, name).locator('.subsystem-status')).toHaveText(status);
+  }
+  for (const [name, members] of [
+    ['入荷', ['入荷', '入荷明細']], ['在庫', ['在庫']], ['出荷', ['出荷', '出荷明細']],
+  ]) {
+    await row(page, name).click();
+    await expect(page.locator('.table-entry')).toHaveText(members);
+  }
+  await preview(page).click();
+  await expect(row(page, '出荷明細管理')).toBeVisible();
+  await row(page, '出荷').click();
+  await expect(page.locator('.table-entry')).toHaveText(['出荷']);
+});
+
+test('lists an inferred family only in the proposed view when loading different DDL', async ({ page }) => {
   await page.goto('/');
   await loadDDL(page);
   await preview(page).click();
@@ -217,18 +234,20 @@ test('retains a proposed-only family when viewing its empty current membership',
   `);
   await expect(page.locator('.table-title')).toHaveCount(3);
   await expect(page.getByRole('button', { name: 'All', exact: true })).toHaveAttribute('aria-pressed', 'true');
-  if (!(await preview(page).isChecked())) await preview(page).click();
+  await preview(page).click();
   await page.getByRole('button', { name: 'Subsystem', exact: true }).click();
   const group = subsystem(page);
-  await choose(group, /notebook/);
-  await expect(group.getByRole('option', { name: /Orders|Shipping/ })).toHaveCount(0);
-  const family = await group.inputValue();
+  const family = row(page, 'notebook');
+  await family.click();
+  await expect(group.getByRole('button', { name: /Orders|Shipping/ })).toHaveCount(0);
+  await expect(family.locator('.subsystem-status')).toHaveText('New');
   await expect(page.locator('.table-entry')).toHaveText(['notebook', 'note']);
   await preview(page).click();
-  await expect(group).toHaveValue(family);
-  await expect(page.locator('.table-entry, .table-card')).toHaveCount(0);
+  await expect(family).toHaveCount(0);
+  await expect(group.locator('.subsystem-name')).toHaveText(['Unassigned']);
+  await expect(page.locator('.table-entry')).toHaveCount(3);
   await preview(page).click();
-  await expect(group).toHaveValue(family);
+  await expect(family).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('.table-entry')).toHaveText(['notebook', 'note']);
 });
 
@@ -242,14 +261,14 @@ test('honors schema, external-reference and name filters in both views', async (
   `);
   await page.getByRole('combobox', { name: 'Schema', exact: true }).selectOption('stock');
   await page.getByRole('button', { name: 'Subsystem', exact: true }).click();
-  await choose(subsystem(page), /Warehouse/);
-  const warehouse = await subsystem(page).inputValue();
+  const warehouse = row(page, 'Warehouse');
+  await warehouse.click();
   await page.locator('.viewer-settings summary').click();
   await page.getByRole('checkbox', { name: 'References outside scope' }).uncheck();
   await page.locator('.viewer-settings summary').click();
   await expect(page.locator('.table-title')).toHaveText(['bin']);
   await preview(page).click();
-  await expect(subsystem(page)).toHaveValue(warehouse);
+  await expect(warehouse).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('.table-title')).toHaveText(['bin', 'bin_item']);
   await page.getByRole('searchbox').fill('item');
   await expect(page.locator('.table-entry')).toHaveText(['bin_item']);

@@ -174,3 +174,71 @@ test('requires two multi-table families before subdividing a declared subsystem'
   assert.deepEqual(twoFamilies.get('declared:Sales').members, []);
   assert.equal([...twoFamilies.values()].filter(g => g.kind === 'split').length, 2);
 });
+
+test('moves a declared detail and its unassigned dependent while retaining the other source members', () => {
+  const model = parseSchema(`
+    CREATE TABLE orders (id int PRIMARY KEY);
+    CREATE TABLE receipt (id int PRIMARY KEY);
+    CREATE TABLE line (o int REFERENCES orders, n int, PRIMARY KEY(o,n));
+    CREATE TABLE item (o int, n int, num int, PRIMARY KEY(o,n,num), FOREIGN KEY(o,n) REFERENCES line);
+    COMMENT ON TABLE orders IS '{"subsystem":"Orders"}';
+    COMMENT ON TABLE receipt IS '{"subsystem":"Receipts"}';
+    COMMENT ON TABLE line IS '{"subsystem":"Receipts"}';
+  `);
+  const { groups, tables } = inferSubsystems(model);
+  assert.deepEqual(groups.get('declared:Receipts').members, [id('receipt')]);
+  assert.deepEqual(groups.get('declared:Orders').members, ['item', 'line', 'orders'].map(id));
+  assert.deepEqual(tables.get(id('line')), {
+    group: 'declared:Orders', sourceGroup: 'declared:Receipts', reason: 'moved', status: 'suggested',
+    edges: [model.edges.find(edge => edge.from === id('line'))],
+  });
+  assert.equal(tables.get(id('item')).reason, 'identifying');
+  assert.equal(model.tables.get(id('line')).meta.subsystem, 'Receipts');
+});
+
+test('consolidates an entire detail subsystem into one stable owner without subdividing the destination again', () => {
+  const statements = [
+    'CREATE TABLE orders (id int PRIMARY KEY)',
+    'CREATE TABLE invoice (id int PRIMARY KEY)',
+    'CREATE TABLE order_line (o int REFERENCES orders, n int, PRIMARY KEY(o,n))',
+    'CREATE TABLE invoice_line (i int REFERENCES invoice, n int, PRIMARY KEY(i,n))',
+  ];
+  const comments = [
+    ...declarations(['orders', 'invoice'], 'Sales'),
+    ...declarations(['order_line', 'invoice_line'], 'Details'),
+  ];
+  for (const definitions of [statements, statements.toReversed()]) {
+    const model = parseSchema([...definitions, ...comments].join(';') + ';');
+    const { groups, tables } = inferSubsystems(model);
+    assert.deepEqual([...groups.keys()], ['declared:Sales']);
+    assert.equal(groups.get('declared:Sales').members.length, 4);
+    for (const child of ['order_line', 'invoice_line']) {
+      const entry = tables.get(id(child));
+      assert.equal(entry.reason, 'merged');
+      assert.equal(entry.sourceGroup, 'declared:Details');
+      assert.deepEqual(entry.edges, [model.edges.find(edge => edge.from === id(child))]);
+    }
+  }
+});
+
+test('retains reciprocally dependent groups, conflicting parents, and groups without a single merger destination', () => {
+  const statements = [
+    'CREATE TABLE a (id int PRIMARY KEY)', 'CREATE TABLE b (id int PRIMARY KEY)',
+    'CREATE TABLE a_detail (b int REFERENCES b, seq int, PRIMARY KEY(b,seq))',
+    'CREATE TABLE b_detail (a int REFERENCES a, seq int, PRIMARY KEY(a,seq))',
+    'CREATE TABLE x (id int PRIMARY KEY)', 'CREATE TABLE y (id int PRIMARY KEY)',
+    'CREATE TABLE x_detail (x int REFERENCES x, seq int, PRIMARY KEY(x,seq))',
+    'CREATE TABLE y_detail (y int REFERENCES y, seq int, PRIMARY KEY(y,seq))',
+    'CREATE TABLE bridge (x int REFERENCES x, y int REFERENCES y, PRIMARY KEY(x,y))',
+    'CREATE TABLE annotation (id int, seq int, x int REFERENCES x, PRIMARY KEY(id,seq))',
+    ...declarations(['a', 'a_detail'], 'A'), ...declarations(['b', 'b_detail'], 'B'),
+    ...declarations(['x'], 'X'), ...declarations(['y'], 'Y'), ...declarations(['bridge', 'annotation'], 'Review'),
+    ...declarations(['x_detail', 'y_detail'], 'Details'),
+  ];
+  const model = parseSchema(statements.join(';') + ';');
+  const { tables } = inferSubsystems(model);
+  for (const [id, table] of model.tables) {
+    assert.equal(tables.get(id).group, 'declared:' + table.meta.subsystem);
+    assert.equal(tables.get(id).reason, 'declared');
+  }
+});

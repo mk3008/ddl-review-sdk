@@ -12,7 +12,13 @@
     "./style.css": "./dist-sdk/style.css"
   },
   "files": [
-    "dist-sdk"
+    "dist-sdk",
+    "bin/ddl-review.js",
+    "src/membership-worlds.js",
+    "src/messages.js",
+    "src/proposal-details.js",
+    "src/schema.js",
+    "src/subsystem-proposals.js"
   ],
   "scripts": {
     "dev": "vite",
@@ -34,5 +40,8 @@
     "@playwright/test": "1.65.1",
     "vite": "8.4.0"
   },
-  "license": "MIT"
+  "license": "MIT",
+  "bin": {
+    "ddl-review": "bin/ddl-review.js"
+  }
 }

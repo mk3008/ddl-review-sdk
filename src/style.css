@@ -396,21 +396,13 @@
 
 .ddl-review .menu-toggle { flex: none; }
 
-/* Keep the comparison control outside the panning and zooming surface. */
-.ddl-review .comparison-bar {
+.ddl-review .proposal-switch {
   display: flex;
   flex: none;
-  align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  padding: 2px 11px;
-  border-bottom: 1px solid var(--line);
-}
-.ddl-review .proposal-switch {
-  display: inline-flex;
-  flex: none;
   align-items: center;
-  gap: 7px;
+  gap: 8px;
+  margin: 8px 0 5px;
   padding: 4px 3px;
   border-color: transparent;
   background: transparent;
@@ -440,36 +432,45 @@
   border-color: var(--blue);
   background: var(--blue);
 }
-.ddl-review .world-state { color: var(--blue); }
-.ddl-review .comparison-summary {
-  min-width: 0;
-  color: var(--muted);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.ddl-review .subsystem-filter { min-height: 0; display: flex; flex-direction: column; }
+.ddl-review .subsystem-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  max-height: min(24dvh, 200px);
+  overflow: auto;
+  padding: 2px;
+}
+.ddl-review .subsystem-row {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-height: 28px;
+  padding: 3px 6px;
+  border: 1px solid transparent;
+  text-align: start;
   font-size: 12px;
-  font-variant-numeric: tabular-nums;
 }
-@container (max-width: 400px) {
-  .ddl-review .proposal-switch {
-    display: grid;
-    grid-template: auto auto / auto 1fr;
-    column-gap: 6px;
-    row-gap: 0;
-    justify-items: start;
-    line-height: 1.3;
-  }
-  .ddl-review .proposal-switch .switch-track { grid-row: 1 / 3; }
-  .ddl-review .proposal-switch .switch-name { grid-area: 1 / 2; }
-  .ddl-review .proposal-switch .world-state { grid-area: 2 / 2; }
-  .ddl-review .comparison-summary {
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-    overflow-wrap: anywhere;
-    white-space: normal;
-  }
+.ddl-review .subsystem-row[aria-pressed=true] {
+  color: var(--blue);
+  border-color: #bfcee0;
+  background: var(--blue-soft);
+  font-weight: 650;
 }
+.ddl-review .subsystem-name { min-width: 0; overflow-wrap: anywhere; }
+.ddl-review .subsystem-status {
+  flex: none;
+  border-radius: 4px;
+  padding: 1px 5px;
+  color: #526073;
+  background: #eef1f4;
+  font-weight: 600;
+  font-size: 10px;
+}
+.ddl-review .subsystem-status[data-status=new] { color: #2d6656; background: #e5f1eb; }
+.ddl-review .subsystem-status[data-status=changed] { color: #765729; background: #f5ecdb; }
 .ddl-review .proposal-legend {
   position: absolute;
   right: 12px;
@@ -509,12 +510,11 @@
 .ddl-review .proposal-evidence li + li { margin-top: 3px; }
 @media (pointer: coarse) {
   .ddl-review .proposal-switch { min-height: 44px; }
+  .ddl-review .subsystem-row { min-height: 36px; }
 }
 
 @media (max-width: 670px) {
   .ddl-review .workspace { display: block; }
-  .ddl-review .comparison-bar { padding-inline: 6px; gap: 5px; }
-  .ddl-review .proposal-switch { column-gap: 5px; }
   .ddl-review .graph { height: max(280px, calc(100dvh - var(--header-height))); }
   .ddl-review .legend { display: none; }
   .ddl-review .mobile-drawer {

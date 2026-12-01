@@ -31,7 +31,7 @@ test('reviews a schema and opens a local SQL file without sending it over HTTP',
   await expect(page.getByRole('button', { name: '物理名', exact: true })).toBeHidden();
   await settings.click();
   await expect(page.getByRole('button', { name: '物理名', exact: true })).toBeVisible();
-  await page.getByRole('combobox', { name: 'サブシステム' }).selectOption('予約');
+  await page.getByRole('group', { name: 'サブシステム', exact: true }).getByRole('button', { exact: true, name: '予約' }).click();
   await page.locator('.table-card .column').filter({ hasText: '客室名' }).click();
   await expect(page.locator('.popover strong')).toHaveText('客室名');
   await expect(page.locator('.popover .secondary-name')).toHaveText('name');
@@ -43,7 +43,7 @@ test('reviews a schema and opens a local SQL file without sending it over HTTP',
   expect(tailBox.x < popupBox.x || tailBox.x + tailBox.width > popupBox.x + popupBox.width ||
     tailBox.y < popupBox.y).toBe(true);
   await page.getByRole('button', { name: '説明を閉じる' }).click();
-  await page.getByRole('combobox', { name: 'サブシステム' }).selectOption('滞在サポート');
+  await page.getByRole('group', { name: 'サブシステム', exact: true }).getByRole('button', { exact: true, name: '滞在サポート' }).click();
   await expect(page.locator('.table-card')).toHaveCount(3);
   await expect(page.locator('.table-card.boundary')).toHaveCount(1);
   const boundary = page.getByRole('checkbox', { name: '範囲外の参照先' });
@@ -411,14 +411,14 @@ test('switches UI language from the settings dropdown without changing DDL names
   await expect(language).toHaveCSS('background-color', 'rgb(255, 255, 255)');
   await expect(language).toHaveCSS('color', 'rgb(23, 36, 58)');
 
-  await page.getByRole('combobox', { name: 'サブシステム' }).selectOption('予約');
+  await page.getByRole('group', { name: 'サブシステム', exact: true }).getByRole('button', { exact: true, name: '予約' }).click();
   await page.getByRole('button', { name: '予約者名', exact: true }).click();
   await language.selectOption('en');
   await expect(language).toHaveAccessibleName('Language');
   await expect(settings).toHaveText('Settings');
   await expect(page.locator('.ddl-review')).toHaveAttribute('lang', 'en');
   await expect(page.getByRole('button', { name: 'Open file' })).toBeVisible();
-  await expect(page.getByRole('combobox', { name: 'Subsystem' })).toHaveValue('予約');
+  await expect(page.getByRole('group', { name: 'Subsystem', exact: true }).getByRole('button', { pressed: true })).toHaveText('予約');
   await expect(page.locator('.popover strong')).toHaveText('予約者名');
   await expect(page.locator('.popover')).toContainText('Sample');
 
@@ -632,14 +632,14 @@ test('filters the table list and diagram by schema alongside subsystem and name'
     `),
   });
   const schema = page.getByRole('combobox', { name: 'スキーマ', exact: true });
-  const subsystem = page.getByRole('combobox', { name: 'サブシステム', exact: true });
+  const selectedSubsystem = page.getByRole('group', { name: 'サブシステム', exact: true }).getByRole('button', { pressed: true });
   const titles = page.locator('.table-card .table-title');
   await expect(schema.locator('option')).toHaveText(['すべてのスキーマ', '"Support.Ops"', 'booking', 'public', 'service']);
-  await expect(subsystem).toHaveValue('共通');
+  await expect(selectedSubsystem).toHaveText('共通');
   await expect(page.locator('.edge-line')).toHaveCount(1);
 
   await schema.selectOption('service');
-  await expect(subsystem).toHaveValue('共通');
+  await expect(selectedSubsystem).toHaveText('共通');
   await expect(titles).toHaveText(['相談室']);
   await expect(page.locator('.edge-line')).toHaveCount(0);
   await page.getByRole('button', { name: 'すべて', exact: true }).click();
@@ -714,7 +714,7 @@ base('defaults to English and restores settings and dragged tables in a reopened
 
 test('keeps the same table in independent positions by subsystem across reloads', async ({ page }) => {
   await page.goto('/');
-  const group = page.getByRole('combobox', { name: 'サブシステム' });
+  const group = page.getByRole('group', { name: 'サブシステム', exact: true });
   const title = page.locator('.table-card .table-title[title="booking.reservations"]');
   const position = () => title.locator('../..').evaluate(node => [node.style.left, node.style.top]);
   const reset = page.getByRole('button', { name: 'テーブル配置を初期化' });
@@ -729,17 +729,17 @@ test('keeps the same table in independent positions by subsystem across reloads'
     expect(after).not.toEqual(before);
     return after;
   }
-  await group.selectOption('予約');
+  await group.getByRole('button', { name: '予約', exact: true }).click();
   const first = await move(110);
-  await group.selectOption('滞在サポート');
+  await group.getByRole('button', { name: '滞在サポート', exact: true }).click();
   await expect(reset).toBeDisabled();
   const second = await move(170);
   expect(second).not.toEqual(first);
 
   await page.reload();
-  await group.selectOption('予約');
+  await group.getByRole('button', { name: '予約', exact: true }).click();
   expect(await position()).toEqual(first);
-  await group.selectOption('滞在サポート');
+  await group.getByRole('button', { name: '滞在サポート', exact: true }).click();
   expect(await position()).toEqual(second);
 
   await page.getByRole('button', { name: 'すべて', exact: true }).click();
@@ -748,6 +748,6 @@ test('keeps the same table in independent positions by subsystem across reloads'
   expect(await position()).toEqual(second);
   await reset.click();
   await expect(reset).toBeDisabled();
-  await group.selectOption('予約');
+  await group.getByRole('button', { name: '予約', exact: true }).click();
   expect(await position()).toEqual(first);
 });
