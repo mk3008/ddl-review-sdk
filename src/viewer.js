@@ -1,5 +1,5 @@
 import { parseSchema } from './schema.js';
-import { arrange, cardMetrics, cardWidth, connectionPath } from './layout.js';
+import { arrange, cardMetrics, cardWidth, connectionPath, selfLoopHeadroom } from './layout.js';
 import { icons } from './icons.js';
 import { version } from '../package.json';
 import { readSaved, writeSaved, diagramKey } from './preferences.js';
@@ -965,7 +965,7 @@ export function createDdlReviewViewer(root, {
     if (!layout?.nodes.size) return;
     const nodes = [...layout.nodes.entries()];
     const left = Math.min(...nodes.map(([, node]) => node.x)) - 52;
-    const top = Math.min(...nodes.map(([, node]) => node.y)) - 38;
+    const top = Math.min(...nodes.map(([id, node]) => node.y - selfLoopHeadroom(layout.loopSpace, id))) - 38;
     const right = Math.max(...nodes.map(([id, node]) =>
       node.x + cardWidth + Math.max(52, (layout.loopSpace.get(id) ?? 0) + 8),
     ));
@@ -981,8 +981,9 @@ export function createDdlReviewViewer(root, {
       const first = nodes.reduce((best, entry) => {
         const a = best[1], b = entry[1];
         return b.x < a.x || (b.x === a.x && b.y < a.y) ? entry : best;
-      })[1];
-      pan.y = (38 - first.y) * zoom;
+      });
+      const [id, node] = first;
+      pan.y = (38 + selfLoopHeadroom(layout.loopSpace, id) - node.y) * zoom;
     }
   }
 
