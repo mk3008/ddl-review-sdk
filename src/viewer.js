@@ -64,14 +64,18 @@ function button(label, action, attrs = {}) {
   return control;
 }
 
+const glyphs = new Map();
 function glyph(icon) {
   // Icon markup comes only from the bundled Lucide assets.
-  const template = document.createElement('template');
-  template.innerHTML = icon;
-  const node = template.content.querySelector('svg');
-  node.setAttribute('aria-hidden', 'true');
-  node.setAttribute('focusable', 'false');
-  return node;
+  if (!glyphs.has(icon)) {
+    const template = document.createElement('template');
+    template.innerHTML = icon;
+    const node = template.content.querySelector('svg');
+    node.setAttribute('aria-hidden', 'true');
+    node.setAttribute('focusable', 'false');
+    glyphs.set(icon, node);
+  }
+  return glyphs.get(icon).cloneNode(true);
 }
 
 function iconButton(icon, label, action, { class: extra = '', ...attrs } = {}) {
@@ -209,6 +213,7 @@ export function createDdlReviewViewer(root, {
   const placements = new Map();
   const cardNodes = new Map();
   const rowNodes = new Map();
+  const edgeNodes = new Map();
   let openedFromList = false;
 
   const diagnosticsButton = iconButton(icons.triangleAlert, t('issueCount', 0), showDiagnostics, { hidden: '' });
@@ -315,8 +320,7 @@ export function createDdlReviewViewer(root, {
     currentError = null;
     diagnosticsButton.hidden = !model.diagnostics.length;
     labelIconButton(diagnosticsButton, t('issueCount', model.diagnostics.length));
-    render();
-    fit(0.75);
+    render({ fitToView: true });
   }
 
   function display(item) {
@@ -333,8 +337,7 @@ export function createDdlReviewViewer(root, {
   function setScope(value) {
     scope = value;
     selected = null;
-    render();
-    fit(0.75);
+    render({ fitToView: true });
   }
 
   function matchesSchema(table) {
@@ -374,7 +377,7 @@ export function createDdlReviewViewer(root, {
     if (!visible.length && model) list.append(element('p', { class: 'muted' }, t('noMatches')));
   }
 
-  function render() {
+  function render({ fitToView = false } = {}) {
     clearDrag();
     if (!currentError) {
       status.hidden = !model?.diagnostics.some(item => item.key === 'alterTable');
@@ -429,6 +432,7 @@ export function createDdlReviewViewer(root, {
     for (const [id, position] of placements) {
       if (layout.nodes.has(id)) layout.nodes.set(id, { ...position });
     }
+    if (fitToView) calculateFit(0.75);
     refreshGraph();
     applyView();
     renderPopup();
@@ -465,6 +469,18 @@ export function createDdlReviewViewer(root, {
     probe.remove();
   }
 
+  function positionEdge(edge, group) {
+    const route = connectionPath(edge, layout, cards);
+    const [line, hit, ...labels] = group.children;
+    line.setAttribute('d', route.d);
+    hit.setAttribute('d', route.d);
+    for (const [i, label] of labels.entries()) {
+      const [x, y] = route.labels[i];
+      label.setAttribute('x', x);
+      label.setAttribute('y', y);
+    }
+  }
+
   function drawEdges() {
     const canvas = svg('svg', { class: 'edges', width: layout.width, height: layout.height });
     const defs = svg('defs');
@@ -477,15 +493,15 @@ export function createDdlReviewViewer(root, {
       defs.append(marker);
     }
     canvas.append(defs);
-    for (const edge of [...visibleEdges].sort((a, b) => Number(isActive(a)) - Number(isActive(b)))) {
-      const route = connectionPath(edge, layout, cards);
+    edgeNodes.clear();
+    for (const edge of edgesInPaintOrder()) {
       const active = isActive(edge);
       const dashed = cards.get(edge.from).external || cards.get(edge.to).external;
       const pairs = edge.toColumns.map((name, i) => `${name} → ${edge.fromColumns[i]}`);
       const from = display(cards.get(edge.to).table);
       const to = display(cards.get(edge.from).table);
       const edgeGroup = svg('g', {
-        class: active ? 'edge-active' : selectedEdge === null ? 'edge' : 'edge edge-muted',
+        class: edgeClass(active),
         'data-edge': edge.id, role: 'button', tabindex: '0',
         'aria-label': `${from} → ${to} · ${pairs.join(', ')}`,
         'aria-pressed': String(edge.id === selectedEdge),
@@ -498,26 +514,38 @@ export function createDdlReviewViewer(root, {
       });
       edgeGroup.append(
         svg('path', {
-          class: dashed ? 'edge-line dashed' : 'edge-line', d: route.d,
+          class: dashed ? 'edge-line dashed' : 'edge-line',
           'marker-end': `url(#${prefix}-${active ? 'active' : 'normal'})`,
         }),
-        svg('path', { class: 'edge-hit', d: route.d, 'aria-hidden': 'true' }),
+        svg('path', { class: 'edge-hit', 'aria-hidden': 'true' }),
+        svg('text', { class: 'edge-label' }, edge.toMultiplicity),
+        svg('text', { class: 'edge-label' }, edge.fromMultiplicity),
       );
-      for (const [i, value] of [edge.toMultiplicity, edge.fromMultiplicity].entries()) {
-        const [x, y] = route.labels[i];
-        edgeGroup.append(svg('text', { x, y, class: 'edge-label' }, value));
-      }
+      positionEdge(edge, edgeGroup);
       canvas.append(edgeGroup);
+      edgeNodes.set(edge.id, edgeGroup);
     }
     return canvas;
+  }
+
+  function edgesInPaintOrder() {
+    if (!selected && selectedEdge === null) return visibleEdges;
+    const inactive = [];
+    const active = [];
+    for (const edge of visibleEdges) (isActive(edge) ? active : inactive).push(edge);
+    return inactive.concat(active);
+  }
+
+  function edgeClass(active) {
+    return active ? 'edge-active' : selectedEdge === null ? 'edge' : 'edge edge-muted';
   }
 
   function isActive(edge) {
     if (selectedEdge !== null) return edge.id === selectedEdge;
     if (!selected) return false;
-    return [[edge.from, edge.fromColumns], [edge.to, edge.toColumns]].some(([id, columns]) =>
-      id === selected.id && (selected.column === undefined || columns.includes(selected.column)),
-    );
+    const { id, column } = selected;
+    return (id === edge.from && (column === undefined || edge.fromColumns.includes(column))) ||
+      (id === edge.to && (column === undefined || edge.toColumns.includes(column)));
   }
 
   function refreshGraph() {
@@ -533,6 +561,8 @@ export function createDdlReviewViewer(root, {
       const active = id === selected?.id;
       const node = element('article', { class: `table-card${card.external ? ' boundary' : ''}${active ? ' active' : ''}`, 'data-table': id });
       const position = layout.nodes.get(id);
+      // Offscreen cards reserve their measured content height, including when folded.
+      node.style.containIntrinsicHeight = (card.metrics.height - 2) + 'px';
       node.style.left = position.x + 'px';
       node.style.top = position.y + 'px';
       const name = display(table);
@@ -579,10 +609,13 @@ export function createDdlReviewViewer(root, {
           class: mark ? 'column highlighted' : 'column', title: column.name,
           'aria-pressed': String(mark),
         });
-        const badges = element('span', { class: 'badges' });
-        if (column.primary) badges.append(element('span', { class: 'tag pk' }, 'PK'));
-        if (column.foreign) badges.append(element('span', { class: 'tag fk' }, 'FK'));
-        row.append(element('span', { class: 'column-label' }, display(column)), badges);
+        row.append(element('span', { class: 'column-label' }, display(column)));
+        if (column.primary || column.foreign) {
+          const badges = element('span', { class: 'badges' });
+          if (column.primary) badges.append(element('span', { class: 'tag pk' }, 'PK'));
+          if (column.foreign) badges.append(element('span', { class: 'tag fk' }, 'FK'));
+          row.append(badges);
+        }
         rows.append(row);
         renderedRows.set(key, row);
       }
@@ -594,8 +627,40 @@ export function createDdlReviewViewer(root, {
     }
   }
 
-  function edgeControl(id) {
-    return stage.querySelector(`[data-edge="${id}"]`);
+  function markTable(selection, active) {
+    if (!selection) return;
+    cardNodes.get(selection.id)?.classList.toggle('active', active);
+    listEntry(selection.id)?.setAttribute('aria-current', String(active));
+    const row = rowNodes.get(selection.id)?.get(selection.column);
+    if (row) {
+      row.classList.toggle('highlighted', active);
+      row.setAttribute('aria-pressed', String(active));
+    }
+  }
+
+  function setSelection(table, edgeId) {
+    markTable(selected, false);
+    selected = table;
+    selectedEdge = edgeId;
+    markTable(selected, true);
+
+    // Preserve the DDL order within each group, with highlighted paths painted last.
+    const ordered = edgesInPaintOrder();
+    let next = null;
+    for (let i = ordered.length - 1; i >= 0; i--) {
+      const edge = ordered[i];
+      const group = edgeNodes.get(edge.id);
+      const active = isActive(edge);
+      const style = edgeClass(active);
+      if (group.getAttribute('class') !== style) {
+        group.setAttribute('class', style);
+        group.firstElementChild.setAttribute('marker-end', `url(#${prefix}-${active ? 'active' : 'normal'})`);
+      }
+      const pressed = String(selectedEdge === edge.id);
+      if (group.getAttribute('aria-pressed') !== pressed) group.setAttribute('aria-pressed', pressed);
+      if (group.nextElementSibling !== next) group.parentNode.insertBefore(group, next);
+      next = group;
+    }
   }
 
   function selectionAnchor() {
@@ -604,20 +669,14 @@ export function createDdlReviewViewer(root, {
   }
 
   function selectEdge(id) {
-    selected = null;
-    selectedEdge = selectedEdge === id ? null : id;
-    renderList();
-    refreshGraph();
+    setSelection(null, selectedEdge === id ? null : id);
     renderPopup();
-    edgeControl(id)?.focus({ preventScroll: true });
+    edgeNodes.get(id)?.focus({ preventScroll: true });
   }
 
   function select(value, reveal = false) {
-    selectedEdge = null;
-    selected = value;
+    setSelection(value, null);
     openedFromList = reveal;
-    renderList();
-    refreshGraph();
     if (reveal) revealCard(value.id);
     const anchor = selectionAnchor();
     if (reveal) listEntry(value.id)?.focus({ preventScroll: true });
@@ -642,9 +701,7 @@ export function createDdlReviewViewer(root, {
 
   function closePopup(returnFocus = false) {
     const { id, column } = selected;
-    selected = null;
-    renderList();
-    refreshGraph();
+    setSelection(null, null);
     renderPopup();
     if (returnFocus) {
       const control = openedFromList ? listEntry(id) :
@@ -721,7 +778,7 @@ export function createDdlReviewViewer(root, {
   function positionPopup() {
     const position = popup.firstElementChild;
     if (!position) return;
-    const edgeLine = selectedEdge === null ? null : edgeControl(selectedEdge)?.querySelector('.edge-line');
+    const edgeLine = selectedEdge === null ? null : edgeNodes.get(selectedEdge)?.querySelector('.edge-line');
     const matrix = edgeLine?.getScreenCTM();
     const point = matrix && edgeLine.getPointAtLength(edgeLine.getTotalLength() / 2).matrixTransform(matrix);
     const row = point ? new DOMRect(point.x, point.y, 0, 0) : selectionAnchor()?.getBoundingClientRect();
@@ -833,7 +890,7 @@ export function createDdlReviewViewer(root, {
     applyView();
   }
 
-  function fit(minimum = 0.15) {
+  function calculateFit(minimum) {
     if (!layout?.nodes.size) return;
     const nodes = [...layout.nodes.entries()];
     const left = Math.min(...nodes.map(([, node]) => node.x)) - 52;
@@ -842,9 +899,24 @@ export function createDdlReviewViewer(root, {
       node.x + cardWidth + Math.max(52, (layout.loopSpace.get(id) ?? 0) + 8),
     ));
     const bottom = Math.max(...nodes.map(([id, node]) => node.y + cards.get(id).metrics.height)) + 38;
-    zoom = Math.max(minimum, Math.min(1, (canvas.clientWidth - 14) / (right - left),
-      (canvas.clientHeight - 55) / (bottom - top)));
+    const width = canvas.clientWidth;
+    const height = canvas.clientHeight;
+    zoom = Math.max(minimum, Math.min(1, (width - 14) / (right - left), (height - 55) / (bottom - top)));
     pan = { x: -left * zoom, y: -top * zoom };
+    // At the minimum readable zoom the top-left corner of a large graph can be empty.
+    const hasVisibleTitle = nodes.some(([, node]) =>
+      (node.x - left) * zoom < width && (node.y - top) * zoom < height - 44);
+    if (!hasVisibleTitle) {
+      const first = nodes.reduce((best, entry) => {
+        const a = best[1], b = entry[1];
+        return b.x < a.x || (b.x === a.x && b.y < a.y) ? entry : best;
+      })[1];
+      pan.y = (38 - first.y) * zoom;
+    }
+  }
+
+  function fit() {
+    calculateFit(0.15);
     applyView();
   }
 
@@ -913,6 +985,7 @@ export function createDdlReviewViewer(root, {
     if (!drag.moved) {
       if (Math.hypot(dx, dy) < 5) return;
       drag.moved = true;
+      if (drag.id) drag.edges = visibleEdges.filter(edge => edge.from === drag.id || edge.to === drag.id);
       canvas.setPointerCapture(event.pointerId);
       canvas.classList.add('dragging');
     }
@@ -937,7 +1010,7 @@ export function createDdlReviewViewer(root, {
     const node = cardNodes.get(id);
     node.style.left = position.x + 'px';
     node.style.top = position.y + 'px';
-    stage.firstElementChild.replaceWith(drawEdges());
+    for (const edge of drag.edges) positionEdge(edge, edgeNodes.get(edge.id));
     applyView();
   }
 

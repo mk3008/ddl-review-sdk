@@ -1,6 +1,6 @@
 import {
   AlterTableAddConstraint, AlterTableStatement, ColumnReference, CommentOnStatement,
-  CreateIndexStatement, CreateSchemaStatement, CreateTableQuery, SqlFormatter, SqlParser,
+  CreateIndexStatement, CreateSchemaStatement, CreateTableParser, CreateTableQuery, SqlFormatter, SqlParser,
   SqlTokenizer, TokenType,
 } from 'rawsql-ts';
 
@@ -13,6 +13,36 @@ const tableParts = parts => parts.length === 1 ? ['public', ...parts] : parts;
 const keyOf = parts => JSON.stringify(tableParts(parts));
 const has = (object, key) => Object.hasOwn(object, key);
 
+function parseStatement(segment, sql) {
+  const { lexemes, statementStart, rawText } = segment;
+  const pieces = [];
+  let start = statementStart;
+  for (const token of lexemes) {
+    if (!(token.type & TokenType.Identifier) || !token.position) continue;
+    const { startPosition, endPosition } = token.position;
+    const original = sql.slice(startPosition, endPosition);
+    // Fold unquoted identifiers only. Delimiters and string literals retain their spelling.
+    if (!/^[A-Za-z_][A-Za-z0-9_$]*$/.test(original) || original === original.toLowerCase()) continue;
+    token.value = original.toLowerCase();
+    pieces.push(sql.slice(start, startPosition), token.value);
+    start = endPosition;
+  }
+
+  // Reuse the splitter's tokens for the common snapshot statement. Folding can change
+  // how rawsql-ts tokenizes a following square bracket (array vs bracketed name).
+  if (lexemes[0].value === 'create table' && !(pieces.length && rawText.includes('['))) {
+    try {
+      const { value, newIndex } = CreateTableParser.parseFromLexeme(lexemes, 0);
+      if (newIndex === lexemes.length) return value;
+    } catch {
+      // The standard dispatcher below supplies the usual syntax diagnostics.
+    }
+  }
+  if (!pieces.length) return SqlParser.parse(rawText);
+  pieces.push(sql.slice(start, segment.statementEnd));
+  return SqlParser.parse(pieces.join(''));
+}
+
 function* parseStatements(sql) {
   const tokenizer = new SqlTokenizer(sql);
   let position = 0;
@@ -22,36 +52,24 @@ function* parseStatements(sql) {
     position = segment.nextPosition;
     if (!segment.lexemes.length) continue;
     number++;
-    const words = segment.lexemes.map(token => token.value.toLowerCase());
+    const first = segment.lexemes[0].value.toLowerCase();
     // SQLite trigger bodies use semicolons between commands. Their closing END
     // is a separate segment, unlike a CASE expression at the end of a command.
     if (triggerBody) {
-      if (words.length === 1 && words[0] === 'end') triggerBody = false;
+      if (segment.lexemes.length === 1 && first === 'end') triggerBody = false;
       continue;
     }
-    if (/^create (?:(?:temp|temporary) )?trigger(?: |$)/.test(words.join(' '))) {
-      triggerBody = words.includes('begin');
-      continue;
-    }
-    if (/^create (?:or replace )?(?:temp |temporary )?view(?: |$)/.test(words.join(' '))) continue;
-    const alter = words[0] === 'alter table';
-    const start = segment.statementStart;
-    const replacements = [];
-    for (const token of segment.lexemes) {
-      if (!(token.type & TokenType.Identifier) || !token.position) continue;
-      const { startPosition, endPosition } = token.position;
-      const original = sql.slice(startPosition, endPosition);
-      // Preserve delimited identifiers and fold unquoted PostgreSQL names.
-      if (/^[A-Za-z_][A-Za-z0-9_$]*$/.test(original) && original !== original.toLowerCase()) {
-        replacements.push({ start: startPosition - start, end: endPosition - start, value: original.toLowerCase() });
+    if (first.startsWith('create') && first !== 'create table') {
+      const words = segment.lexemes.map(token => token.value.toLowerCase());
+      const command = words.join(' ');
+      if (/^create (?:(?:temp|temporary) )?trigger(?: |$)/.test(command)) {
+        triggerBody = words.includes('begin');
+        continue;
       }
+      if (/^create (?:or replace )?(?:temp |temporary )?view(?: |$)/.test(command)) continue;
     }
-    const text = segment.rawText;
-    let normalized = text;
-    for (const { start: from, end, value } of replacements.reverse()) {
-      normalized = normalized.slice(0, from) + value + normalized.slice(end);
-    }
-    const source = { number, line: segment.lexemes[0].position?.startLine ?? 1, text };
+    const alter = first === 'alter table';
+    const source = { number, line: segment.lexemes[0].position?.startLine ?? 1, text: segment.rawText };
     let statement;
     try {
       let depth = 0;
@@ -60,7 +78,7 @@ function* parseStatements(sql) {
         if (type === TokenType.CloseParen && --depth < 0) break;
       }
       if (depth !== 0) throw new SchemaError('parentheses');
-      statement = SqlParser.parse(normalized);
+      statement = parseStatement(segment, sql);
     } catch (error) {
       if (alter) {
         yield { statement: null, source };
@@ -133,7 +151,19 @@ function addConstraint(table, constraint, names, source, diagnose) {
   }
 }
 
-function createTable(statement, source, diagnose, dialect) {
+function formatType(type, cache) {
+  if (!type) return '';
+  const qualifiedName = type.qualifiedName;
+  const name = qualifiedName?.name;
+  if (name?.value && !qualifiedName.namespaces && !type.argument
+      && ![type, qualifiedName, name].some(part => part.comments || part.positionedComments)) {
+    if (!cache.has(name.value)) cache.set(name.value, formatter.format(type).formattedSql);
+    return cache.get(name.value);
+  }
+  return formatter.format(type).formattedSql;
+}
+
+function createTable(statement, source, diagnose, dialect, typeCache) {
   const parts = tableParts([...(statement.namespaces ?? []), statement.tableName.name]);
   const name = parts.at(-1);
   const displayParts = parts.map(part =>
@@ -148,7 +178,7 @@ function createTable(statement, source, diagnose, dialect) {
   for (const entry of statement.columns ?? []) {
     if (table.columns.has(entry.name.name)) throw new SchemaError('lineError', [source.line, new SchemaError('duplicateColumn', [entry.name.name])]);
     table.columns.set(entry.name.name, {
-      name: entry.name.name, type: entry.dataType ? formatter.format(entry.dataType).formattedSql : '',
+      name: entry.name.name, type: formatType(entry.dataType, typeCache),
       nullable: true, primary: false, foreign: false, meta: {}, source,
     });
   }
@@ -175,6 +205,7 @@ function createTable(statement, source, diagnose, dialect) {
 
 export function parseSchema(sql, { dialect = 'postgresql' } = {}) {
   const tables = new Map();
+  const typeCache = new Map();
   const diagnostics = [];
   const diagnose = (key, source, ...values) => diagnostics.push({ key, values, source });
   for (const { statement, source } of parseStatements(sql)) {
@@ -184,7 +215,7 @@ export function parseSchema(sql, { dialect = 'postgresql' } = {}) {
     }
     if (statement instanceof CreateSchemaStatement) continue;
     if (statement instanceof CreateTableQuery) {
-      const table = createTable(statement, source, diagnose, dialect);
+      const table = createTable(statement, source, diagnose, dialect, typeCache);
       if (!tables.has(table.id)) tables.set(table.id, table);
       else if (!statement.ifNotExists) throw new SchemaError('lineError', [source.line, new SchemaError('duplicateTable', [table.displayName])]);
       continue;

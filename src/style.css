@@ -168,6 +168,7 @@
   box-shadow: 0 7px 18px #213c6315;
 }
 .ddl-review .table-card.active { border-color: var(--blue-emphasis); box-shadow: 0 0 0 3px #45678e29; }
+.ddl-review .graph-stage > .table-card { content-visibility: auto; }
 .ddl-review .table-card.boundary { border: 1px dashed #7e96bb; }
 .ddl-review .table-card > header {
   display: flex;

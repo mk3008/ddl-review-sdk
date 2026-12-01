@@ -18,7 +18,7 @@
     "dev": "vite",
     "build": "vite build && vite build --config vite.sdk.config.js && node scripts/copy-assets.mjs --pages",
     "preview": "vite preview",
-    "test": "node --test test/schema.test.js",
+    "test": "node --test test/*.test.js",
     "test:e2e": "playwright test",
     "prepare": "vite build --config vite.sdk.config.js && node scripts/copy-assets.mjs"
   },

@@ -1,4 +1,5 @@
 import dagre from '@dagrejs/dagre';
+import { placeDependencyLayers } from './layered-layout.js';
 
 export const cardWidth = 216;
 const headerHeight = 42;
@@ -43,7 +44,8 @@ export function arrange(cards, edges) {
     loopLanes.set(edge.id, depth);
     loopSpace.set(edge.from, depth);
   }
-  dagre.layout(graph);
+  // Keep the established compact layout for small diagrams and for cyclic dependencies.
+  if (cards.size < 24 || !placeDependencyLayers(graph, loopSpace)) dagre.layout(graph);
   const nodes = new Map(graph.nodes().map(id => {
     const { x, y, width, height } = graph.node(id);
     return [id, { x: x - width / 2, y: y - height / 2 }];
