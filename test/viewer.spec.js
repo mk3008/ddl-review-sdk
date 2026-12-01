@@ -385,11 +385,17 @@ test('anchors single-column keys to rows and composite keys to table headers', a
 
   const relation = page.getByRole('button', { name: /^entry → note · / });
   const selfRelation = page.getByRole('button', { name: /^entry → entry · / });
-  const midpoint = await relation.locator('.edge-hit').last().evaluate(path => {
-    const point = path.getPointAtLength(path.getTotalLength() / 2).matrixTransform(path.getScreenCTM());
-    return [point.x, point.y];
+  const nearLine = await relation.locator('.edge-hit').evaluate(path => {
+    const halfway = path.getTotalLength() / 2;
+    const matrix = path.getScreenCTM();
+    const point = path.getPointAtLength(halfway).matrixTransform(matrix);
+    const next = path.getPointAtLength(halfway + 1).matrixTransform(matrix);
+    const dx = next.x - point.x;
+    const dy = next.y - point.y;
+    const length = Math.hypot(dx, dy);
+    return [point.x - 12 * dy / length, point.y + 12 * dx / length];
   });
-  await page.mouse.click(...midpoint);
+  await page.mouse.click(...nearLine);
   await expect(relation).toHaveAttribute('aria-pressed', 'true');
   await expect(relation).toBeFocused();
   await expect(relation).toHaveCSS('outline-style', 'none');
