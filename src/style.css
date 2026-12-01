@@ -137,7 +137,11 @@
 .ddl-review .graph-canvas.dragging, .ddl-review .graph-canvas.dragging * { cursor: grabbing; }
 .ddl-review .graph-stage { position: absolute; inset: 0 auto auto 0; transform-origin: 0 0; }
 .ddl-review .empty { width: max-content; max-width: min(78vw, 410px); margin: 23px; color: var(--muted); }
-.ddl-review .edges { position: absolute; inset: 0 auto auto 0; overflow: visible; }
+.ddl-review .edges { position: absolute; inset: 0 auto auto 0; overflow: visible; pointer-events: none; }
+.ddl-review .edge-hit { fill: none; stroke: transparent; stroke-width: 16px; vector-effect: non-scaling-stroke; pointer-events: stroke; cursor: pointer; }
+.ddl-review .edge-label { pointer-events: visiblePainted; cursor: pointer; }
+.ddl-review .edge-muted { opacity: .25; }
+.ddl-review .edges [data-edge]:focus-visible .edge-line { stroke: var(--blue-emphasis); stroke-width: 2.7px; }
 .ddl-review .edge-line { stroke: #7187aa; fill: none; stroke-width: 1.5px; }
 .ddl-review .edge-active .edge-line { stroke: var(--blue-emphasis); stroke-width: 2.7px; }
 .ddl-review .edge-line.dashed { stroke-dasharray: 6 4; }

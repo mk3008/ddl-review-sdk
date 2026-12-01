@@ -180,6 +180,7 @@ export function createDdlReviewViewer(root, { openFile = true, title: headingTit
   let model = null;
   let options = [];
   let selected = null;
+  let selectedEdge = null;
   let scope = 'all';
   let language = 'local';
   let zoom = 1;
@@ -278,6 +279,7 @@ export function createDdlReviewViewer(root, { openFile = true, title: headingTit
     scope = options.some(Boolean) ? 'group' : 'all';
     search.value = '';
     selected = null;
+    selectedEdge = null;
     folded.clear();
     placements.clear();
     status.hidden = true;
@@ -377,6 +379,7 @@ export function createDdlReviewViewer(root, { openFile = true, title: headingTit
     visibleEdges = model.edges.filter(edge =>
       cards.has(edge.from) && cards.has(edge.to) && (base.has(edge.from) || base.has(edge.to)),
     );
+    if (!visibleEdges.some(edge => edge.id === selectedEdge)) selectedEdge = null;
     layout = arrange(cards, visibleEdges);
     for (const [id, position] of placements) {
       if (layout.nodes.has(id)) layout.nodes.set(id, { ...position });
@@ -387,7 +390,7 @@ export function createDdlReviewViewer(root, { openFile = true, title: headingTit
   }
 
   function drawEdges() {
-    const canvas = svg('svg', { class: 'edges', width: layout.width, height: layout.height, 'aria-hidden': 'true' });
+    const canvas = svg('svg', { class: 'edges', width: layout.width, height: layout.height });
     const defs = svg('defs');
     for (const [suffix, color] of [['normal', '#7187aa'], ['active', 'var(--blue-emphasis)']]) {
       const marker = svg('marker', {
@@ -402,12 +405,26 @@ export function createDdlReviewViewer(root, { openFile = true, title: headingTit
       const route = connectionPath(edge, layout, cards);
       const active = isActive(edge);
       const dashed = cards.get(edge.from).external || cards.get(edge.to).external;
-      const edgeGroup = svg('g', { class: active ? 'edge-active' : 'edge' });
-      edgeGroup.append(svg('title', {}, edge.toColumns.map((name, i) => `${name} → ${edge.fromColumns[i]}`).join('\n')));
+      const pairs = edge.toColumns.map((name, i) => `${name} → ${edge.fromColumns[i]}`);
+      const from = display(cards.get(edge.to).table);
+      const to = display(cards.get(edge.from).table);
+      const edgeGroup = svg('g', {
+        class: active ? 'edge-active' : selectedEdge === null ? 'edge' : 'edge edge-muted',
+        'data-edge': edge.id, role: 'button', tabindex: '0',
+        'aria-label': `${from} → ${to} · ${pairs.join(', ')}`,
+        'aria-pressed': String(edge.id === selectedEdge),
+      });
+      edgeGroup.addEventListener('click', () => selectEdge(edge.id));
+      edgeGroup.addEventListener('keydown', event => {
+        if (event.key !== 'Enter' && event.key !== ' ') return;
+        event.preventDefault();
+        selectEdge(edge.id);
+      });
+      edgeGroup.append(svg('title', {}, pairs.join('\n')));
       for (const { d, arrow } of route.paths) {
         const path = svg('path', { class: dashed ? 'edge-line dashed' : 'edge-line', d });
         if (arrow) path.setAttribute('marker-end', `url(#${prefix}-${active ? 'active' : 'normal'})`);
-        edgeGroup.append(path);
+        edgeGroup.append(path, svg('path', { class: 'edge-hit', d, 'aria-hidden': 'true' }));
       }
       for (const [i, value] of [edge.toMultiplicity, edge.fromMultiplicity].entries()) {
         const [x, y] = route.labels[i];
@@ -419,6 +436,7 @@ export function createDdlReviewViewer(root, { openFile = true, title: headingTit
   }
 
   function isActive(edge) {
+    if (selectedEdge !== null) return edge.id === selectedEdge;
     if (!selected) return false;
     return [[edge.from, edge.fromColumns], [edge.to, edge.toColumns]].some(([id, columns]) =>
       id === selected.id && (selected.column === undefined || columns.includes(selected.column)),
@@ -493,7 +511,17 @@ export function createDdlReviewViewer(root, { openFile = true, title: headingTit
     return rowNodes.get(selected.id)?.get(selected.column) ?? cardNodes.get(selected.id)?.querySelector('.table-title');
   }
 
+  function selectEdge(id) {
+    selected = null;
+    selectedEdge = selectedEdge === id ? null : id;
+    renderList();
+    refreshGraph();
+    renderPopup();
+    stage.querySelector(`[data-edge="${id}"]`)?.focus({ preventScroll: true });
+  }
+
   function select(value, reveal = false) {
+    selectedEdge = null;
     selected = value;
     openedFromList = reveal;
     renderList();
@@ -805,6 +833,9 @@ export function createDdlReviewViewer(root, { openFile = true, title: headingTit
     event.preventDefault();
     event.stopPropagation();
   }, { capture: true });
+  canvas.addEventListener('click', event => {
+    if (selectedEdge !== null && !event.target.closest('[data-edge], .table-card')) selectEdge(selectedEdge);
+  });
   canvas.addEventListener('wheel', event => {
     if (!model || event.ctrlKey) return;
     event.preventDefault();
@@ -827,7 +858,9 @@ export function createDdlReviewViewer(root, { openFile = true, title: headingTit
   group.addEventListener('change', () => setScope('group'));
   external.addEventListener('change', render);
   shell.addEventListener('keydown', event => {
-    if (event.key === 'Escape' && selected && !dialog.open) closePopup(true);
+    if (event.key !== 'Escape' || dialog.open) return;
+    if (selectedEdge !== null) selectEdge(selectedEdge);
+    else if (selected) closePopup(true);
   });
   shell.lang = locale;
   localeSelect.addEventListener('change', () => {

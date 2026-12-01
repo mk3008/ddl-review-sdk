@@ -383,6 +383,26 @@ test('anchors self references and composite foreign keys to all participating ro
   expect(crossTable.paths).toHaveLength(5);
   expect(crossTable.paths[0].start).toBeCloseTo(crossTable.rows.tenant_id, 0);
   expect(crossTable.paths[1].start).toBeCloseTo(crossTable.rows.id, 0);
+
+  const relation = page.getByRole('button', { name: /^entry → note · / });
+  const selfRelation = page.getByRole('button', { name: /^entry → entry · / });
+  const midpoint = await relation.locator('.edge-hit').last().evaluate(path => {
+    const point = path.getPointAtLength(path.getTotalLength() / 2).matrixTransform(path.getScreenCTM());
+    return [point.x, point.y];
+  });
+  await page.mouse.click(...midpoint);
+  await expect(relation).toHaveAttribute('aria-pressed', 'true');
+  await expect(selfRelation).toHaveClass(/edge-muted/);
+  await expect(page.locator('.edge-active')).toHaveCount(1);
+  await expect(page.locator('.popover')).toHaveCount(0);
+  await selfRelation.focus();
+  await page.keyboard.press('Enter');
+  await expect(selfRelation).toHaveAttribute('aria-pressed', 'true');
+  await expect(relation).toHaveClass(/edge-muted/);
+  await expect(page.locator('.edge-active')).toHaveCount(1);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.edge-active, .edge-muted')).toHaveCount(0);
+
   await page.getByRole('button', { name: 'entryの列を折りたたむ' }).click();
   await expect(page.locator('.edges g').filter({ hasText: 'tenant_id → tenant_id' }).locator('.edge-line')).toHaveCount(1);
   await page.getByRole('button', { name: 'entryの列を展開する' }).click();
