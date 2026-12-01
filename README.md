@@ -1,58 +1,60 @@
 # DDL Review SDK
 
-PostgreSQL のスキーマDDLから、テーブル、列、外部キーをブラウザでレビューするビューアです。
+[日本語](README.ja.md) · [Open DDL Review](https://mk3008.github.io/ddl-review-sdk/)
 
-[GitHub Pagesで開く](https://mk3008.github.io/ddl-review-sdk/)
+Review tables, columns, and foreign keys from PostgreSQL or SQLite/D1 schema snapshots in your browser.
 
-## 単体で使う
+## Use the standalone viewer
 
-「ファイルを開く」でUTF-8のSQLファイルを選ぶと、ブラウザ内で解析します。「DDLを表示」では現在のDDLを表示・編集し、「適用」でER図を更新できます。ファイルや編集内容はブラウザ内で処理します。
+Open a UTF-8 SQL file or edit the current SQL with **Show DDL** and **Apply**. The viewer processes the SQL in your browser.
 
-- 「サブシステム」と「すべて」で関係図の範囲を切り替えられます。範囲外の関連テーブルは、関係する列を含む破線のカードで表示します。
-- 左下の「設定」にある「言語」で日本語と英語を選べます。「名前の表示」では現地語名と物理名を切り替えられます。テーブル一覧は両方の名前で検索できます。
-- テーブル見出しの矢印で列を開閉できます。折りたたんだテーブルの関係線は見出しにつながります。
-- 参照されるテーブルから外部キーを持つテーブルへ左から右に並べます。カードをドラッグするとカードだけ、背景をドラッグすると関係図全体が移動します。カードをドラッグしたままキャンバスの端に近づけると、その方向の表示範囲が広がります。
-- 列を選ぶと関連する外部キーと列を強調し、吹き出しに説明や値の例を表示します。
+- Use the table menu to filter by schema, subsystem, or table name. Search matches both local and physical names.
+- Select a table, column, or relationship to show its details. Collapse columns with the control in each table header.
+- Drag a table to reposition it or drag the canvas to pan. Touchscreens support pinch to zoom.
+- The interface starts in English. The browser remembers your interface language, displayed name style, whether to show references outside the current scope, and desktop menu visibility.
+- Reopen the same DDL snapshot in the same browser to restore dragged table positions. **Reset table layout**, next to the zoom controls, restores automatic placement. The browser stores coordinates and a snapshot fingerprint. Open the SQL file again to use its saved layout.
 
-複数のスキーマがある場合、左メニューの「スキーマ」でER図とテーブル一覧を絞り込めます。サブシステムとテーブル名による絞り込みも併用できます。
-
-左上のボタンでテーブル一覧や設定を開閉できます。スマートフォンでは初期状態でメニューを隠し、開くとドロワーに表示します。キャンバス上では二本指で拡大・縮小できます。
-
-## DDLコメント
+## DDL comments
 
 ```sql
 COMMENT ON TABLE booking.rooms IS
-  '{"localName":"客室","comment":"予約を受け付ける客室。","sample":"青空の間","subsystem":"予約"}';
+  '{"localName":"Room","comment":"A room available for booking.","sample":"Room 12","subsystem":"Booking"}';
 
 COMMENT ON COLUMN booking.rooms.id IS
-  '{"localName":"客室ID","comment":"客室を識別する番号。","sample":12}';
+  '{"localName":"Room ID","comment":"Identifies a room.","sample":12}';
 ```
 
-`localName` はテーブル・列の表示名、`comment` は説明、`sample` は任意のJSON値です。複数の例は `"sample":["青空の間","夕凪の間"]` のように配列で指定できます。サンプルはテーブルや列の吹き出しに表示します。テーブルカードには `comment` を概要として表示し、2行を超える場合はクリックすると全文を表示します。`subsystem` はテーブルの所属を設定します。現地語名が空の場合は物理名を表示します。通常のテキストコメントも説明欄に表示します。
+| Field | Purpose |
+| --- | --- |
+| `localName` | Table or column display name. The viewer uses the physical name if this field is missing. |
+| `comment` | Description. The table card shows an expandable overview for longer text. Plain text comments are also supported. |
+| `sample` | A JSON example value or an array of examples, shown in the details popover. |
+| `subsystem` | Table grouping for the subsystem filter. |
 
-`CREATE TABLE` の列・テーブル制約、`ALTER TABLE … ADD CONSTRAINT`、`COMMENT ON TABLE/COLUMN`、通常の列を対象にした無条件の一意インデックスに対応しています。スキーマ省略時は `public` として扱います。マイグレーション履歴を再現する場合は、適用済みの構造を表すDDLを用意してください。ビューとトリガは関係図から除外します。未対応の ALTER TABLE がある場合は警告を表示します。その他の対応外の文や構文エラーは読み込み時に報告し、未解決の参照は「確認事項」に表示します。
+The viewer reads `CREATE TABLE` column and table constraints, `ALTER TABLE … ADD CONSTRAINT`, `COMMENT ON TABLE/COLUMN`, and unconditional unique indexes over ordinary columns. It uses `public` for unqualified tables. Supply a snapshot of the applied schema. The viewer skips views and triggers and reports unsupported `ALTER TABLE` actions in Diagnostics.
 
-多重度は外部キーのNULL可否と一意性から求めます。参照先の行に必ず子が存在することを外部キーは保証しないため、子の下限は0です。複合外部キーは制約単位で一本にまとめます。
+Foreign-key nullability and uniqueness determine cardinality. Composite foreign keys appear as one relationship per constraint.
 
-## ホストアプリへの組み込み
+## Embed the viewer
 
-SDKを固定コミットからビルドし、`npm pack` で作成したパッケージをホストアプリから利用できます。ホストが設定パスからDDLを取得し、内容と表示名を渡します。
+Build the SDK from a pinned commit and use the package created by `npm pack`. The host loads the SQL and passes it to the viewer.
 
 ```js
 import { createDdlReviewViewer } from 'ddl-review-sdk';
 import 'ddl-review-sdk/style.css';
 
-const viewer = createDdlReviewViewer(document.querySelector('#schema'), { openFile: false, embedded: true, title: 'ER' });
-viewer.setDDL({ sql: ddlText, sourceName: configuredPath });
+const viewer = createDdlReviewViewer(document.querySelector('#schema'), {
+  embedded: true,
+  title: 'ER',
+});
+viewer.setDDL({ sql: ddlText, sourceName: fileName, dialect: 'sqlite' });
 ```
 
-SQLite/D1の適用後DDLを渡す場合は、`setDDL` の入力に `dialect: 'sqlite'` を指定します。
+Set `dialect: 'sqlite'` for SQLite/D1 snapshots. Embedded mode fills the host container and hides the file picker and editor by default. Use `openFile` and `editDDL` to control those features, `onClose` to provide a return action, and `--ddl-header-background` and `--ddl-header-color` to theme the header. Call `viewer.destroy()` when removing the view.
 
-ファイルを開く機能とDDLエディターは単体モードで表示され、`embedded: true` では非表示です。必要に応じて `openFile` と `editDDL` で個別に切り替えられます。`embedded: true` は高さのあるホスト領域に収まり、ヘッダーの色は `--ddl-header-background` と `--ddl-header-color` で指定できます。`onClose` を渡すとヘッダーからホストの戻る操作を呼べます。画面を破棄するときは `viewer.destroy()` を呼びます。
+## Development
 
-## 開発
-
-Node.js 24以降を使用します。
+Use Node.js 24 or later.
 
 ```sh
 npm ci
@@ -63,6 +65,8 @@ npx playwright install chromium
 npm run test:e2e
 ```
 
-`dist/` に単体サイト、`dist-sdk/` にホストアプリ用のモジュールとスタイルを出力します。
+The build places the standalone site in `dist/` and the embeddable module and styles in `dist-sdk/`. Compare two builds with `node scripts/benchmark.mjs baseline/dist-sdk candidate/dist-sdk`. Use `MOBILE=1` to emulate a mobile viewport with CPU throttling.
 
-初回表示と列選択の速度は、2つのビルドを用意して `node scripts/benchmark.mjs 旧版のdist-sdk 新版のdist-sdk` で比較できます。64表・512列のSQLite DDLを使い、各版の実行順を交互に入れ替えて中央値と90パーセンタイルを出します。`MOBILE=1` を指定すると、スマートフォン幅でCPU速度を4分の1にした条件で計測します。
+## License
+
+[MIT](LICENSE)
