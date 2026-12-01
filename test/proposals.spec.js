@@ -23,8 +23,18 @@ async function loadDDL(page, sql = ddl) {
   await expect(page.locator('.source-name')).toHaveText('schema.sql');
 }
 
-const toggle = page => page.getByRole('button', { name: 'Subsystem suggestions', exact: true });
-const choice = (page, name) => page.locator('.proposal-options').getByRole('button', { name: new RegExp(name) });
+const preview = page => page.getByRole('switch', { name: 'Preview suggestions', exact: true });
+const subsystem = page => page.getByRole('combobox', { name: 'Subsystem', exact: true });
+const card = (page, name) => page.locator('.table-card').filter({
+  has: page.getByRole('button', { name, exact: true }),
+});
+
+async function choose(subsystemSelect, name) {
+  const option = subsystemSelect.getByRole('option', { name });
+  const value = await option.evaluate(node => node.value);
+  await subsystemSelect.selectOption(value);
+  return value;
+}
 
 async function graphPosition(page) {
   return page.locator('.graph-stage').evaluate(stage => ({
@@ -34,35 +44,33 @@ async function graphPosition(page) {
   }));
 }
 
-test('reviews candidate membership and FK evidence in place without editing the DDL', async ({ page }) => {
+test('switches the membership of one subsystem and explains the change without editing DDL', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/');
   await loadDDL(page);
-  await page.getByRole('button', { name: 'All', exact: true }).click();
-  const purchase = page.locator('.table-card').getByRole('button', { name: 'Purchase', exact: true });
-  const header = await purchase.boundingBox();
-  await page.mouse.move(header.x + 10, header.y + 8);
-  await page.mouse.down();
-  await page.mouse.move(header.x + 28, header.y + 29, { steps: 3 });
-  await page.mouse.up();
+  const group = subsystem(page);
+  await choose(group, /^Orders/);
+  const currentGroup = await group.inputValue();
+  await expect(preview(page)).not.toBeChecked();
+  await expect(page.locator('.world-state')).toHaveText('Current');
+  await expect(page.locator('.table-entry')).toHaveText(['Purchase']);
+  await expect(card(page, 'purchase_line')).toHaveClass(/boundary/);
+
   await page.getByRole('button', { name: 'Zoom out' }).click();
-  const initial = await graphPosition(page);
+  const before = await graphPosition(page);
+  await preview(page).focus();
+  await page.keyboard.press('Space');
+  await expect(preview(page)).toBeChecked();
+  await expect(page.locator('.world-state')).toHaveText('Proposed');
+  await expect(group).toHaveValue(currentGroup);
+  await expect(page.locator('.table-entry')).toHaveText(['Purchase', 'purchase_line']);
+  await expect(card(page, 'purchase_line')).not.toHaveClass(/boundary/);
+  await expect(card(page, 'product')).toHaveClass(/boundary/);
+  const during = await graphPosition(page);
+  expect(during.transform).toBe(before.transform);
+  for (const [id, position] of Object.entries(before.tables)) expect(during.tables[id]).toEqual(position);
 
-  await toggle(page).click();
-  await choice(page, 'Orders').click();
-  const tags = page.locator('.proposal-tag');
-  await expect(tags.filter({ hasText: 'Declared' })).toHaveCount(2);
-  await expect(tags.filter({ hasText: 'Suggested' })).toHaveCount(2);
-  await expect(tags.filter({ hasText: 'Undecided' })).toHaveCount(1);
-  await expect(choice(page, 'Orders')).toContainText('2');
-  await expect(choice(page, 'Shipping')).toContainText('2');
-  await expect(choice(page, 'Undecided')).toContainText('1');
-  await expect(page.locator('[data-proposal-edge="internal"]')).toHaveCount(1);
-  await expect(page.locator('[data-proposal-edge="crossing"]')).toHaveCount(1);
-  await expect(page.locator('[data-proposal-edge="other"]')).toHaveCount(2);
-  expect(await graphPosition(page)).toEqual(initial);
-
-  await page.locator('.table-card').getByRole('button', { name: 'purchase_line', exact: true }).click();
+  await card(page, 'purchase_line').getByRole('button', { name: 'purchase_line', exact: true }).click();
   const evidence = page.locator('.popover .proposal-evidence');
   await expect(evidence).toContainText('Purchase key');
   await expect(evidence).toContainText(/primary key/i);
@@ -73,69 +81,102 @@ test('reviews candidate membership and FK evidence in place without editing the 
   await page.getByRole('button', { name: 'Local name', exact: true }).click();
   await page.locator('.viewer-settings summary').click();
   await page.getByRole('button', { name: 'Close details' }).click();
+
+  await expect(page.locator('g[data-proposal-edge="internal"]')).toHaveCount(1);
   const crossing = page.locator('g[data-proposal-edge="crossing"]');
   await crossing.focus();
   await page.keyboard.press('Enter');
   await expect(page.locator('.relation-popover')).toContainText(/boundar/i);
   await expect(page.getByRole('table', { name: 'Column mapping' }).getByRole('cell')).toHaveText(['id', 'product_id']);
-  await choice(page, 'Shipping').click();
+  await preview(page).click();
   await expect(page.locator('.relation-popover, .edge-active')).toHaveCount(0);
-  await expect(page.locator('[data-proposal-edge="internal"]')).toHaveAccessibleName(/Shipment.*shipment_line/);
-  expect(await graphPosition(page)).toEqual(initial);
-  await choice(page, 'Undecided').click();
-  await expect(page.locator('[data-proposal-edge="crossing"]')).toHaveCount(2);
-  await page.locator('.table-card').getByRole('button', { name: 'product', exact: true }).click();
-  await expect(evidence).toContainText('purchase_line');
-  await expect(evidence).toContainText('shipment_line');
-  await toggle(page).click();
-  await expect(page.locator('[data-proposal-edge]')).toHaveCount(0);
-  await expect(page.locator('.proposal-tag')).toHaveCount(0);
-  expect(await graphPosition(page)).toEqual(initial);
+  await expect(group).toHaveValue(currentGroup);
+  await expect(page.locator('.table-entry')).toHaveText(['Purchase']);
+  await expect(card(page, 'product')).toHaveCount(0);
+  expect(await graphPosition(page)).toEqual(before);
 
   await page.getByRole('button', { name: 'Show DDL' }).click();
   await expect(page.getByRole('textbox', { name: 'DDL', exact: true })).toHaveValue(ddl);
 });
 
-test('selects candidates from the mobile drawer and reopens it from the diagram', async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
+test('shows declared and proposed membership for every table in the same All view', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/');
   await loadDDL(page);
-  const drawer = page.getByRole('dialog', { name: 'Table list' });
-  await page.getByRole('button', { name: 'Open table menu' }).click();
-  await toggle(page).click();
-  await choice(page, 'Shipping').click();
-  await expect(drawer).toBeHidden();
-  const current = page.locator('.proposal-current');
-  await expect(current).toContainText('Shipping');
+  await page.getByRole('button', { name: 'All', exact: true }).click();
+  const purchase = card(page, 'Purchase').getByRole('button', { name: 'Purchase', exact: true });
+  const header = await purchase.boundingBox();
+  await page.mouse.move(header.x + 10, header.y + 8);
+  await page.mouse.down();
+  await page.mouse.move(header.x + 28, header.y + 29, { steps: 3 });
+  await page.mouse.up();
+  await page.getByRole('button', { name: 'Zoom out' }).click();
   const before = await graphPosition(page);
-  await current.click();
-  await expect(drawer).toBeVisible();
-  await choice(page, 'Undecided').click();
-  await expect(drawer).toBeHidden();
-  await expect(current).toContainText('Undecided');
+  const tags = page.locator('.table-card header .membership-tag');
+  await expect(tags.filter({ hasText: 'Unassigned' })).toHaveCount(3);
+  await preview(page).click();
+  await expect(tags.filter({ hasText: 'Orders' })).toHaveCount(2);
+  await expect(tags.filter({ hasText: 'Shipping' })).toHaveCount(2);
+  await expect(card(page, 'product').locator('.membership-tag')).toContainText('Undecided');
+  await expect(page.getByRole('button', { name: 'All', exact: true })).toHaveAttribute('aria-pressed', 'true');
   expect(await graphPosition(page)).toEqual(before);
+  await card(page, 'product').getByRole('button', { name: 'product', exact: true }).click();
+  const evidence = page.locator('.popover .proposal-evidence');
+  await expect(evidence).toContainText('purchase_line');
+  await expect(evidence).toContainText('shipment_line');
+  await preview(page).click();
+  await expect(tags.filter({ hasText: 'Unassigned' })).toHaveCount(3);
+  await expect(evidence).toHaveCount(0);
+  expect(await graphPosition(page)).toEqual(before);
+});
+
+test('compares the public example from the diagram on mobile with the drawer closed', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/?example=subsystems');
+  const drawer = page.getByRole('dialog', { name: 'Table list' });
+  await expect(drawer).toBeHidden();
+  await expect(preview(page)).toBeVisible();
+  await expect(preview(page)).not.toBeChecked();
+  await page.getByRole('button', { name: 'Open table menu' }).click();
+  const section = await choose(subsystem(page), /受注/);
+  if (await drawer.isVisible()) await drawer.getByRole('button', { name: 'Close table menu' }).click();
+  await preview(page).click();
+  await expect(drawer).toBeHidden();
+  await expect(card(page, '受注明細')).not.toHaveClass(/boundary/);
+  await preview(page).click();
+  await expect(card(page, '受注明細')).toHaveClass(/boundary/);
+  await page.getByRole('button', { name: 'Open table menu' }).click();
+  await expect(subsystem(page)).toHaveValue(section);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
 });
 
-test('recomputes suggestions for a replacement unlabelled schema', async ({ page }) => {
+test('retains a proposed-only family when viewing its empty current membership', async ({ page }) => {
   await page.goto('/');
   await loadDDL(page);
-  await toggle(page).click();
-  await expect(choice(page, 'Orders')).toBeVisible();
+  await preview(page).click();
   await loadDDL(page, `
     CREATE TABLE notebook (id integer PRIMARY KEY);
     CREATE TABLE note (notebook_id integer REFERENCES notebook(id), num integer, PRIMARY KEY (notebook_id, num));
     CREATE TABLE orphan (id integer PRIMARY KEY);
   `);
   await expect(page.locator('.table-title')).toHaveCount(3);
-  if (!await page.locator('.proposal-options').isVisible()) await toggle(page).click();
-  await expect(choice(page, 'Orders')).toHaveCount(0);
-  await expect(choice(page, 'Shipping')).toHaveCount(0);
-  await expect(choice(page, 'note')).toContainText('2');
-  await expect(choice(page, 'Undecided')).toContainText('1');
+  await expect(page.getByRole('button', { name: 'All', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  if (!(await preview(page).isChecked())) await preview(page).click();
+  await page.getByRole('button', { name: 'Subsystem', exact: true }).click();
+  const group = subsystem(page);
+  await choose(group, /notebook/);
+  await expect(group.getByRole('option', { name: /Orders|Shipping/ })).toHaveCount(0);
+  const family = await group.inputValue();
+  await expect(page.locator('.table-entry')).toHaveText(['notebook', 'note']);
+  await preview(page).click();
+  await expect(group).toHaveValue(family);
+  await expect(page.locator('.table-entry, .table-card')).toHaveCount(0);
+  await preview(page).click();
+  await expect(group).toHaveValue(family);
+  await expect(page.locator('.table-entry')).toHaveText(['notebook', 'note']);
 });
 
-test('temporarily expands a subsystem view in place and respects the schema filter', async ({ page }) => {
+test('honors schema, external-reference and name filters in both views', async ({ page }) => {
   await page.goto('/');
   await loadDDL(page, ddl + `
     CREATE SCHEMA stock;
@@ -143,27 +184,39 @@ test('temporarily expands a subsystem view in place and respects the schema filt
     COMMENT ON TABLE stock.bin IS '{"subsystem":"Warehouse"}';
     CREATE TABLE stock.bin_item (bin_id integer REFERENCES stock.bin(id), num integer, PRIMARY KEY (bin_id, num));
   `);
-  const subsystem = page.getByRole('combobox', { name: 'Subsystem', exact: true });
-  await subsystem.selectOption('Shipping');
-  await expect(page.locator('.table-card')).toHaveCount(2);
-  await page.getByRole('button', { name: 'Zoom out' }).click();
-  const before = await graphPosition(page);
-
-  await toggle(page).click();
-  await expect(page.locator('.table-card')).toHaveCount(7);
-  const during = await graphPosition(page);
-  expect(during.transform).toEqual(before.transform);
-  for (const [id, coordinates] of Object.entries(before.tables)) expect(during.tables[id]).toEqual(coordinates);
-  await choice(page, 'Orders').click();
-  await toggle(page).click();
-  await expect(subsystem).toHaveValue('Shipping');
-  expect(await graphPosition(page)).toEqual(before);
-
-  await toggle(page).click();
   await page.getByRole('combobox', { name: 'Schema', exact: true }).selectOption('stock');
-  await expect(choice(page, 'Orders')).toHaveCount(0);
-  await expect(choice(page, 'Shipping')).toHaveCount(0);
-  await expect(choice(page, 'Warehouse')).toContainText('2');
-  await expect(page.locator('.table-card')).toHaveCount(2);
-  await expect(page.locator('.proposal-tag')).toHaveCount(2);
+  await page.getByRole('button', { name: 'Subsystem', exact: true }).click();
+  await choose(subsystem(page), /Warehouse/);
+  const warehouse = await subsystem(page).inputValue();
+  await page.locator('.viewer-settings summary').click();
+  await page.getByRole('checkbox', { name: 'References outside scope' }).uncheck();
+  await page.locator('.viewer-settings summary').click();
+  await expect(page.locator('.table-title')).toHaveText(['bin']);
+  await preview(page).click();
+  await expect(subsystem(page)).toHaveValue(warehouse);
+  await expect(page.locator('.table-title')).toHaveText(['bin', 'bin_item']);
+  await page.getByRole('searchbox').fill('item');
+  await expect(page.locator('.table-entry')).toHaveText(['bin_item']);
+  await preview(page).click();
+  await expect(page.locator('.table-entry')).toHaveCount(0);
+  await expect(page.locator('.table-title')).toHaveText(['bin']);
+});
+
+test('expands neighboring detail tables without overlap and restores each view on repeated switches', async ({ page }) => {
+  await page.goto('/');
+  const columns = Array.from({ length: 12 }, (_, i) => `detail_${i} text`).join(', ');
+  const details = ['line_a', 'line_b'].map(table => `CREATE TABLE ${table} (
+    sale_id integer REFERENCES sale(id), num integer, ${columns}, PRIMARY KEY(sale_id, num));`);
+  await loadDDL(page, `CREATE TABLE sale (id integer PRIMARY KEY);
+    COMMENT ON TABLE sale IS '{"subsystem":"Sales"}'; ${details.join(' ')}`);
+  const before = await graphPosition(page);
+  await preview(page).click();
+  const a = await card(page, 'line_a').boundingBox();
+  const b = await card(page, 'line_b').boundingBox();
+  expect(a.y + a.height <= b.y + 1 || b.y + b.height <= a.y + 1).toBe(true);
+  const after = await graphPosition(page);
+  await preview(page).click();
+  expect(await graphPosition(page)).toEqual(before);
+  await preview(page).click();
+  expect(await graphPosition(page)).toEqual(after);
 });

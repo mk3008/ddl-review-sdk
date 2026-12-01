@@ -3,6 +3,7 @@ import { arrange, cardMetrics, cardWidth, connectionPath, selfLoopHeadroom } fro
 import { icons } from './icons.js';
 import { version } from '../package.json';
 import { readSaved, writeSaved, diagramKey } from './preferences.js';
+import { currentGroupKey, membershipChoices } from './membership-worlds.js';
 import { inferSubsystems } from './subsystem-proposals.js';
 import { proposalGroupName, proposalEvidence } from './proposal-details.js';
 import { expandProposalLayout } from './proposal-layout.js';
@@ -173,10 +174,15 @@ export function createDdlReviewViewer(root, {
   const main = label(element('section', { class: 'graph' }), 'graph');
   const all = action('all', () => setScope('all'));
   const groups = action('subsystem', () => setScope('group'));
-  const proposalOptions = label(element('div', { class: 'proposal-options', role: 'group', id: prefix + '-proposals', hidden: '' }), 'candidate');
-  const proposalToggle = button('', toggleProposals, { class: 'proposal-toggle', 'aria-controls': proposalOptions.id });
-  proposalToggle.append(glyph(icons.group), text('span', 'proposals'), glyph(icons.chevronDown));
-  const proposalCurrent = button('', openProposalMenu, { class: 'proposal-current', hidden: '' });
+  const worldState = element('span', { class: 'world-state', 'aria-hidden': 'true' });
+  const proposalSwitch = label(button('', toggleProposals, {
+    class: 'proposal-switch', role: 'switch', 'aria-checked': 'false',
+  }), 'previewSuggestions');
+  proposalSwitch.append(text('span', 'previewSuggestions', { class: 'switch-name' }),
+    element('span', { class: 'switch-track', 'aria-hidden': 'true' }), worldState);
+  const comparisonSummary = element('span', { class: 'comparison-summary', 'aria-live': 'polite', 'aria-atomic': 'true' });
+  const comparisonBar = element('div', { class: 'comparison-bar' }, proposalSwitch, comparisonSummary);
+  const emptyMembership = element('p', { class: 'empty-membership muted', hidden: '' });
   const proposalLegend = element('div', { class: 'proposal-legend', hidden: '' },
     text('span', 'proposalInternal', { 'data-kind': 'internal' }),
     text('span', 'proposalCrossing', { 'data-kind': 'crossing' }),
@@ -222,7 +228,11 @@ export function createDdlReviewViewer(root, {
   let selectedEdge = null;
   let scope = 'all';
   let suggestions = null;
-  let review = null;
+  let proposed = false;
+  let selectedGroup = 'pending';
+  let choices = [];
+  let comparisonPins = null;
+  const worldPositions = new Map();
   let language = saved?.language === 'physical' ? 'physical' : 'local';
   let zoom = 1;
   let pan = { x: 0, y: 0 };
@@ -278,15 +288,14 @@ export function createDdlReviewViewer(root, {
     text('span', 'scope', { class: 'filter-label' }),
     label(element('div', { class: 'seg' }, groups, all), 'scope'),
     groupFilter,
-    proposalToggle, proposalOptions,
     element('div', { class: 'list-heading' }, text('h2', 'tables'), count),
     search,
     list,
     settings,
   );
   canvas.append(stage);
-  viewport.append(canvas, popup, zoomBar, legend, proposalCurrent, proposalLegend);
-  main.append(viewport);
+  viewport.append(canvas, emptyMembership, popup, zoomBar, legend, proposalLegend);
+  main.append(comparisonBar, viewport);
   const workspace = element('div', { class: 'workspace' }, sidebar, main);
   shell.append(heading, status, workspace, dialog, drawer);
   root.replaceChildren(shell);
@@ -340,7 +349,10 @@ export function createDdlReviewViewer(root, {
 
   function restorePlacements({ migrate = false } = {}) {
     clearDrag();
-    const scopeKey = diagramKey(JSON.stringify([schema.value, scope, scope === 'group' ? group.value : '']), 'scope');
+    // Keep the original keys for declared subsystems and use a separate namespace for inferred families.
+    const placementGroup = scope !== 'group' || selectedGroup === 'pending' ? ''
+      : selectedGroup.startsWith('declared:') ? selectedGroup.slice(9) : [selectedGroup];
+    const scopeKey = diagramKey(JSON.stringify([schema.value, scope, placementGroup]), 'scope');
     const key = snapshotKey + ':' + scopeKey;
     if (key === placementKey) return;
     placementKey = key;
@@ -366,7 +378,8 @@ export function createDdlReviewViewer(root, {
   function resetLayout() {
     clearDrag();
     placements.clear();
-    if (review) review.pins = null;
+    comparisonPins = null;
+    worldPositions.clear();
     savePlacements();
     render({ fitToView: true });
     canvas.focus({ preventScroll: true });
@@ -384,17 +397,20 @@ export function createDdlReviewViewer(root, {
     }
     clearDrag();
     model = next;
-    suggestions = null;
-    review = null;
+    proposed = Boolean(subsystemSuggestions);
+    suggestions = proposed ? inferSubsystems(model) : null;
+    comparisonPins = null;
+    worldPositions.clear();
     currentInput = { sql, sourceName: name, dialect };
     sourceName.textContent = name;
     sourceName.title = name;
     const schemas = [...new Set([...model.tables.values()].map(table => table.schema))].sort();
     schema.replaceChildren(allSchemas, ...schemas.map(name => element('option', { value: name }, name)));
     schema.value = '';
-    const subsystems = refreshSubsystems();
-    group.selectedIndex = 0;
-    scope = subsystems.some(Boolean) ? 'group' : 'all';
+    const firstDeclared = [...model.tables.values()].find(table => table.meta.subsystem);
+    selectedGroup = firstDeclared ? currentGroupKey(firstDeclared) : null;
+    refreshSubsystems();
+    scope = firstDeclared || (proposed && choices.some(choice => choice.key !== 'pending')) ? 'group' : 'all';
     search.value = '';
     selected = null;
     selectedEdge = null;
@@ -407,7 +423,6 @@ export function createDdlReviewViewer(root, {
     currentError = null;
     diagnosticsButton.hidden = !model.diagnostics.length;
     labelIconButton(diagnosticsButton, t('issueCount', model.diagnostics.length));
-    if (subsystemSuggestions) startProposals(false);
     render({ fitToView: true });
   }
 
@@ -418,136 +433,93 @@ export function createDdlReviewViewer(root, {
   function setLanguage(value) {
     language = value;
     saveSettings();
+    refreshSubsystems();
     renderList();
-    updateProposalControls();
+    updateComparison();
     refreshGraph();
     renderPopup();
   }
 
   function setScope(value) {
-    review = null;
+    comparisonPins = null;
+    worldPositions.clear();
     scope = value;
     restorePlacements();
     selected = null;
+    selectedEdge = null;
     render({ fitToView: true });
   }
 
-  function startProposals(keepPositions) {
-    suggestions ??= inferSubsystems(model);
-    review = {
-      key: null, previousScope: scope,
-      pins: keepPositions && scope === 'group' ? new Map(layout.nodes) : null,
-      previousView: keepPositions && scope === 'group' ? { pan: { ...pan }, zoom } : null,
-    };
-    const priorGroup = [...suggestions.groups].find(([, g]) => g.kind === 'declared' && g.name === group.value);
-    if (scope === 'group' && priorGroup) review.key = priorGroup[0];
-    scope = 'all';
-    restorePlacements();
+  function groupKey(table) {
+    return proposed ? suggestions.tables.get(table.id).group : currentGroupKey(table);
+  }
+
+  function groupName(key) {
+    if (key === 'pending') return t(proposed ? 'pending' : 'unassigned');
+    if (key.startsWith('declared:')) return key.slice(9);
+    return proposalGroupName(suggestions.groups.get(key), model, display, t);
   }
 
   function toggleProposals() {
     if (!model) return;
-    const wasGrouped = (review?.previousScope ?? scope) === 'group';
-    if (review) {
-      scope = review.previousScope;
-      if (review.previousView) ({ pan, zoom } = review.previousView);
-      review = null;
-      restorePlacements();
-    } else {
-      startProposals(true);
+    clearDrag();
+    if (scope === 'group') {
+      const leaving = new Map();
+      for (const [id, point] of layout?.nodes ?? []) {
+        leaving.set(id, { ...point, height: cards.get(id).metrics.height, loop: layout.loopSpace.get(id) ?? 0 });
+      }
+      worldPositions.set(proposed, leaving);
+      comparisonPins = new Map([...leaving, ...(worldPositions.get(!proposed) ?? [])]);
     }
-    if (wasGrouped) render();
-    else {
-      updateProposalControls();
-      paintProposals();
+    proposed = !proposed;
+    if (proposed) suggestions ??= inferSubsystems(model);
+    selected = null;
+    selectedEdge = null;
+    refreshSubsystems();
+    if (scope === 'all') {
+      renderList();
+      updateComparison();
+      refreshGraph();
       renderPopup();
+    } else {
+      render();
     }
   }
 
-  function openProposalMenu() {
-    if (narrow.matches && !drawer.open) drawer.showModal();
-    if (!narrow.matches && !desktopMenuOpen) {
-      desktopMenuOpen = true;
-      placeSidebar();
-      saveSettings();
+  function updateComparison() {
+    comparisonBar.hidden = !model;
+    proposalSwitch.setAttribute('aria-checked', String(proposed));
+    worldState.textContent = t(proposed ? 'proposedWorld' : 'currentWorld');
+    const boundaries = showsBoundaries();
+    legend.hidden = !model;
+    proposalLegend.hidden = !model || !boundaries;
+    if (!model) return;
+    let summary;
+    if (scope === 'group') {
+      const choice = choices.find(item => item.key === selectedGroup);
+      const name = groupName(selectedGroup);
+      summary = proposed ? t('membershipCounts', name, choice.before, choice.after)
+        : t('currentMembershipCount', name, choice.before);
+    } else {
+      const tables = tablesInSchema();
+      const unassigned = tables.filter(table => !table.meta.subsystem).length;
+      const newlyAssigned = proposed ? tables.filter(table => suggestions.tables.get(table.id).status === 'suggested').length : 0;
+      summary = proposed ? t('allMembershipsProposed', tables.length, newlyAssigned)
+        : t('allMembershipsCurrent', tables.length, unassigned);
     }
-    updateMenuButton();
-    proposalOptions.querySelector('[aria-pressed=true]')?.focus();
+    comparisonSummary.textContent = summary;
+    comparisonSummary.title = summary;
   }
 
-  function updateProposalControls() {
-    proposalToggle.disabled = !model;
-    proposalToggle.setAttribute('aria-expanded', String(Boolean(review)));
-    proposalCurrent.hidden = proposalLegend.hidden = proposalOptions.hidden = !review;
-    legend.hidden = !model || Boolean(review);
-    if (!review) {
-      proposalOptions.replaceChildren();
-      return;
-    }
-    const choices = [];
-    for (const [key, candidate] of suggestions.groups) {
-      const count = candidate.members.reduce((n, id) => n + Number(matchesSchema(model.tables.get(id))), 0);
-      if (count) choices.push({ key, name: proposalGroupName(candidate, model, display, t), count });
-    }
-    if (!choices.some(item => item.key === review.key)) review.key = choices[0]?.key;
-    proposalOptions.replaceChildren(...choices.map(({ key, name, count }) => {
-      const option = button('', () => {
-        if (key !== review.key && (selected || selectedEdge !== null)) setSelection(null, null);
-        review.key = key;
-        markChoice();
-        paintProposals();
-        renderPopup();
-        if (drawer.open) {
-          drawer.close();
-          proposalCurrent.focus({ preventScroll: true });
-        }
-      }, { 'data-candidate': key });
-      option.append(element('span', {}, name), element('small', {}, t('resultCount', count)));
-      return option;
-    }));
-    markChoice();
+  function showsBoundaries() {
+    return proposed || choices.some(choice => choice.key !== 'pending' && choice.before > 0);
   }
 
-  function markChoice() {
-    for (const option of proposalOptions.children) {
-      option.setAttribute('aria-pressed', String(option.dataset.candidate === review.key));
-    }
-    const candidate = suggestions.groups.get(review.key);
-    proposalCurrent.replaceChildren(glyph(icons.group), t('candidate') + ' · ' + proposalGroupName(candidate, model, display, t), glyph(icons.chevronDown));
-  }
-
-  function paintProposals() {
-    const adjacent = new Set();
-    for (const edge of visibleEdges) {
-      const node = edgeNodes.get(edge.id);
-      if (!review) {
-        delete node.dataset.proposalEdge;
-        continue;
-      }
-      const parent = suggestions.tables.get(edge.to).group === review.key;
-      const child = suggestions.tables.get(edge.from).group === review.key;
-      if (parent !== child) adjacent.add(parent ? edge.from : edge.to);
-      const internal = parent && child && suggestions.groups.get(review.key).kind !== 'pending';
-      node.dataset.proposalEdge = internal ? 'internal' : parent !== child ? 'crossing' : 'other';
-    }
-    for (const [id, node] of cardNodes) {
-      const tag = node.querySelector('header .tag');
-      tag.classList.toggle('proposal-tag', Boolean(review));
-      if (!review) {
-        delete node.dataset.proposalTable;
-        const card = cards.get(id);
-        tag.textContent = card.external ? card.table.meta.subsystem || t('unassigned') : 'TABLE';
-        tag.removeAttribute('title');
-        node.querySelector('.table-title').removeAttribute('aria-describedby');
-        continue;
-      }
-      const entry = suggestions.tables.get(id);
-      node.dataset.proposalTable = entry.group === review.key ? 'member' : adjacent.has(id) ? 'adjacent' : 'other';
-      tag.textContent = t(entry.status === 'declared' ? 'proposalDeclared' : entry.status === 'suggested' ? 'proposalSuggested' : 'pending');
-      tag.title = proposalGroupName(suggestions.groups.get(entry.group), model, display, t);
-      if (entry.status !== 'pending') tag.append(element('span', { class: 'proposal-sr' }, ' · ' + tag.title));
-      node.querySelector('.table-title').setAttribute('aria-describedby', tag.id);
-    }
+  function edgeMembership(edge) {
+    const parent = groupKey(model.tables.get(edge.to));
+    const child = groupKey(model.tables.get(edge.from));
+    if (parent !== child) return 'crossing';
+    return parent === 'pending' ? 'context' : 'internal';
   }
 
   function matchesSchema(table) {
@@ -559,16 +531,20 @@ export function createDdlReviewViewer(root, {
   }
 
   function refreshSubsystems() {
-    const previous = group.value;
-    const names = [...new Set(tablesInSchema().map(table => table.meta.subsystem ?? ''))]
-      .sort((a, b) => (a === '' ? 1 : b === '' ? -1 : a.localeCompare(b)));
-    group.replaceChildren(...names.map(name => element('option', { value: name }, name || t('unassigned'))));
-    if (names.includes(previous)) group.value = previous;
-    return names;
+    choices = membershipChoices(tablesInSchema(), suggestions, proposed, selectedGroup);
+    if (!choices.some(choice => choice.key === selectedGroup)) selectedGroup = choices[0]?.key;
+    group.replaceChildren(...choices.map(({ key }) => {
+      // Existing declared names remain valid select values. Reserve a prefix for provisional groups.
+      const name = groupName(key);
+      const value = key === 'pending' ? '' : key.startsWith('inferred:') ? '~' + key : name.replace(/^~/, '~~');
+      const option = element('option', { value, 'data-key': key }, name);
+      option.selected = key === selectedGroup;
+      return option;
+    }));
   }
 
   function baseTables() {
-    return tablesInSchema().filter(table => scope === 'all' || (table.meta.subsystem ?? '') === group.value);
+    return tablesInSchema().filter(table => scope === 'all' || groupKey(table) === selectedGroup);
   }
 
   function renderList() {
@@ -602,7 +578,7 @@ export function createDdlReviewViewer(root, {
     externalSetting.hidden = scope !== 'group';
     search.disabled = !model;
     zoomBar.hidden = !model;
-    updateProposalControls();
+    updateComparison();
     renderList();
     if (!model) {
       stage.replaceChildren(element('p', { class: 'empty' }, t(openFile ? 'noFile' : 'noDdl')));
@@ -638,11 +614,23 @@ export function createDdlReviewViewer(root, {
       cards.has(edge.from) && cards.has(edge.to) && (base.has(edge.from) || base.has(edge.to)),
     );
     if (!visibleEdges.some(edge => edge.id === selectedEdge)) selectedEdge = null;
+    if (!cards.size) {
+      layout = null;
+      refreshGraph();
+      renderPopup();
+      return;
+    }
     layout = arrange(cards, visibleEdges);
     for (const [id, position] of placements) {
       if (layout.nodes.has(id)) layout.nodes.set(id, { ...position });
     }
-    if (review?.pins) expandProposalLayout(layout, cards, review.pins);
+    if (comparisonPins) {
+      const growing = new Set();
+      for (const [id, point] of comparisonPins) {
+        if (cards.get(id)?.metrics.height > point.height || (layout.loopSpace.get(id) ?? 0) > point.loop) growing.add(id);
+      }
+      expandProposalLayout(layout, cards, comparisonPins, growing);
+    }
     if (fitToView) calculateFit(0.75);
     refreshGraph();
     applyView();
@@ -705,6 +693,7 @@ export function createDdlReviewViewer(root, {
     }
     canvas.append(defs);
     edgeNodes.clear();
+    const boundaries = showsBoundaries();
     for (const edge of edgesInPaintOrder()) {
       const active = isActive(edge);
       const dashed = cards.get(edge.from).external || cards.get(edge.to).external;
@@ -713,6 +702,7 @@ export function createDdlReviewViewer(root, {
       const to = display(cards.get(edge.from).table);
       const edgeGroup = svg('g', {
         class: edgeClass(active),
+        ...(boundaries ? { 'data-proposal-edge': edgeMembership(edge) } : {}),
         'data-edge': edge.id, role: 'button', tabindex: '0',
         'aria-label': `${from} → ${to} · ${pairs.join(', ')}`,
         'aria-pressed': String(edge.id === selectedEdge),
@@ -765,6 +755,13 @@ export function createDdlReviewViewer(root, {
     if (!model) return;
     cardNodes.clear();
     rowNodes.clear();
+    emptyMembership.hidden = cards.size !== 0;
+    if (!cards.size) {
+      edgeNodes.clear();
+      stage.replaceChildren();
+      emptyMembership.textContent = t('emptyMembership', groupName(selectedGroup));
+      return;
+    }
     stage.replaceChildren(drawEdges());
     let index = 0;
     for (const [id, card] of cards) {
@@ -789,7 +786,15 @@ export function createDdlReviewViewer(root, {
       }, {
         class: 'column-toggle', 'aria-expanded': String(expanded), 'aria-controls': rowId,
       });
-      const tag = element('span', { class: 'tag', id: rowId + '-tag' }, card.external ? table.meta.subsystem || t('unassigned') : 'TABLE');
+      const membership = groupName(groupKey(table));
+      const added = proposed && suggestions.tables.get(id).status === 'suggested';
+      const tag = element('span', {
+        class: 'tag membership-tag' + (added ? ' proposal-tag membership-added' : ''),
+        id: rowId + '-tag', title: membership,
+      }, membership);
+      if (added) tag.append(element('span', { class: 'proposal-sr' }, ' · ' + t('proposalSuggested')));
+      tableButton.setAttribute('aria-describedby', tag.id);
+      if (proposed) node.dataset.proposalTable = card.external ? 'adjacent' : 'member';
       node.append(element('header', {}, tableButton, tag, toggle));
       if (card.summary) {
         const expanded = expandedSummaries.has(id);
@@ -836,7 +841,6 @@ export function createDdlReviewViewer(root, {
       cardNodes.set(id, node);
       rowNodes.set(id, renderedRows);
     }
-    if (review) paintProposals();
   }
 
   function markTable(selection, active) {
@@ -945,7 +949,7 @@ export function createDdlReviewViewer(root, {
     if (secondary && secondary !== primary) {
       body.append(element(language === 'physical' ? 'div' : 'code', { class: 'secondary-name' }, secondary));
     }
-    if (review && !column) {
+    if (proposed && !column) {
       const entry = suggestions.tables.get(table.id);
       body.append(proposalEvidence(entry, suggestions.groups.get(entry.group), model, display, t));
     }
@@ -972,8 +976,8 @@ export function createDdlReviewViewer(root, {
       element('th', { scope: 'col', title: reference.displayName }, display(reference)),
       element('th', { scope: 'col', title: dependent.displayName }, display(dependent)),
     );
-    if (review) {
-      const kind = edgeNodes.get(edge.id).dataset.proposalEdge;
+    const kind = edgeNodes.get(edge.id).dataset.proposalEdge;
+    if (kind) {
       body.append(element('p', {}, t(kind === 'internal' ? 'proposalInternal' : kind === 'crossing' ? 'proposalCrossing' : 'proposalContext')));
     }
     const rows = edge.toColumns.map((name, i) => {
@@ -1121,19 +1125,18 @@ export function createDdlReviewViewer(root, {
     const bottom = Math.max(...nodes.map(([id, node]) => node.y + cards.get(id).metrics.height)) + 38;
     const width = canvas.clientWidth;
     const height = canvas.clientHeight;
-    const topInset = review ? proposalCurrent.offsetHeight + 8 : 0;
-    zoom = Math.max(minimum, Math.min(1, (width - 14) / (right - left), (height - 55 - topInset) / (bottom - top)));
-    pan = { x: -left * zoom, y: topInset - top * zoom };
+    zoom = Math.max(minimum, Math.min(1, (width - 14) / (right - left), (height - 55) / (bottom - top)));
+    pan = { x: -left * zoom, y: -top * zoom };
     // At the minimum readable zoom the top-left corner of a large graph can be empty.
     const hasVisibleTitle = nodes.some(([, node]) =>
-      (node.x - left) * zoom < width && (node.y - top) * zoom < height - 44 - topInset);
+      (node.x - left) * zoom < width && (node.y - top) * zoom < height - 44);
     if (!hasVisibleTitle) {
       const first = nodes.reduce((best, entry) => {
         const a = best[1], b = entry[1];
         return b.x < a.x || (b.x === a.x && b.y < a.y) ? entry : best;
       });
       const [id, node] = first;
-      pan.y = topInset + (38 + selfLoopHeadroom(layout.loopSpace, id) - node.y) * zoom;
+      pan.y = (38 + selfLoopHeadroom(layout.loopSpace, id) - node.y) * zoom;
     }
   }
 
@@ -1228,7 +1231,10 @@ export function createDdlReviewViewer(root, {
       cards.get(id).metrics.height * zoom, frame.height, grabY);
     const position = { x: (screenX - pan.x) / zoom, y: (screenY - pan.y) / zoom };
     placements.set(id, position);
-    review?.pins?.set(id, position);
+    // Moving a table is a layout edit shared by both views of this subsystem.
+    for (const positions of [comparisonPins, ...worldPositions.values()]) {
+      if (positions?.has(id)) Object.assign(positions.get(id), position);
+    }
     layout.nodes.set(id, position);
     const node = cardNodes.get(id);
     node.style.left = position.x + 'px';
@@ -1311,21 +1317,15 @@ export function createDdlReviewViewer(root, {
   resized.observe(viewport);
   sidebar.addEventListener('input', event => { if (event.target === search) renderList(); });
   schema.addEventListener('change', () => {
-    const previous = group.value;
-    const names = refreshSubsystems();
-    selectedEdge = null;
-    if (review) {
-      if (!names.includes(previous)) review.previousScope = 'all';
-      review.previousView = null;
-      review.pins = null;
-      selected = null;
-      restorePlacements();
-      render({ fitToView: true });
-      return;
-    }
-    setScope(names.includes(previous) ? scope : 'all');
+    const previous = selectedGroup;
+    refreshSubsystems();
+    setScope(selectedGroup === previous ? scope : 'all');
   });
-  group.addEventListener('change', () => setScope('group'));
+  group.addEventListener('change', () => {
+    selectedGroup = group.selectedOptions[0].dataset.key;
+    setScope('group');
+    if (drawer.open) drawer.close();
+  });
   external.addEventListener('change', () => {
     saveSettings();
     render();
@@ -1342,8 +1342,7 @@ export function createDdlReviewViewer(root, {
     shell.lang = locale;
     for (const update of translations) update();
     updateMenuButton();
-    const unassigned = [...group.options].find(option => !option.value);
-    if (unassigned) unassigned.textContent = t('unassigned');
+    refreshSubsystems();
     labelIconButton(diagnosticsButton, t('issueCount', model?.diagnostics.length ?? 0));
     if (currentError) reportError(currentError);
     render();
