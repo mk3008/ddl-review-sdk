@@ -676,3 +676,43 @@ base('defaults to English and restores settings and dragged tables in a reopened
     await reopened.close();
   }
 });
+
+test('keeps the same table in independent positions by subsystem across reloads', async ({ page }) => {
+  await page.goto('/');
+  const group = page.getByRole('combobox', { name: 'サブシステム' });
+  const title = page.locator('.table-card .table-title[title="booking.reservations"]');
+  const position = () => title.locator('../..').evaluate(node => [node.style.left, node.style.top]);
+  const reset = page.getByRole('button', { name: 'テーブル配置を初期化' });
+  async function move(by) {
+    const before = await position();
+    const { x, y } = await title.boundingBox();
+    await page.mouse.move(x + 14, y + 10);
+    await page.mouse.down();
+    await page.mouse.move(x + 14 + by, y + 52, { steps: 4 });
+    await page.mouse.up();
+    const after = await position();
+    expect(after).not.toEqual(before);
+    return after;
+  }
+  await group.selectOption('予約');
+  const first = await move(110);
+  await group.selectOption('滞在サポート');
+  await expect(reset).toBeDisabled();
+  const second = await move(170);
+  expect(second).not.toEqual(first);
+
+  await page.reload();
+  await group.selectOption('予約');
+  expect(await position()).toEqual(first);
+  await group.selectOption('滞在サポート');
+  expect(await position()).toEqual(second);
+
+  await page.getByRole('button', { name: 'すべて', exact: true }).click();
+  await expect(reset).toBeDisabled();
+  await page.getByRole('button', { name: 'サブシステム', exact: true }).click();
+  expect(await position()).toEqual(second);
+  await reset.click();
+  await expect(reset).toBeDisabled();
+  await group.selectOption('予約');
+  expect(await position()).toEqual(first);
+});

@@ -19,9 +19,31 @@ export function cardMetrics(card) {
   };
 }
 
+// Dagre calls the ranker after temporarily reversing feedback edges in cycles.
+function rankFromParents(graph) {
+  const pending = new Map();
+  const queue = [];
+  for (const id of graph.nodes()) {
+    const count = graph.inEdges(id).length;
+    pending.set(id, count);
+    graph.node(id).rank = 0;
+    if (count === 0) queue.push(id);
+  }
+  for (let index = 0; index < queue.length; index++) {
+    const parent = queue[index];
+    for (const edge of graph.outEdges(parent)) {
+      const child = graph.node(edge.w);
+      child.rank = Math.max(child.rank, graph.node(parent).rank + graph.edge(edge).minlen);
+      const count = pending.get(edge.w) - 1;
+      pending.set(edge.w, count);
+      if (count === 0) queue.push(edge.w);
+    }
+  }
+}
+
 export function arrange(cards, edges) {
   const graph = new dagre.graphlib.Graph({ multigraph: true }).setGraph({
-    rankdir: 'LR', ranksep: 120, nodesep: 36, edgesep: 18, marginx: 52, marginy: 38,
+    rankdir: 'LR', ranker: rankFromParents, ranksep: 120, nodesep: 36, edgesep: 18, marginx: 52, marginy: 38,
   }).setDefaultEdgeLabel(() => ({}));
   for (const card of cards.values()) {
     graph.setNode(card.table.id, { width: cardWidth, height: card.metrics.height });
@@ -44,7 +66,7 @@ export function arrange(cards, edges) {
     loopLanes.set(edge.id, depth);
     loopSpace.set(edge.from, depth);
   }
-  // Keep the established compact layout for small diagrams and for cyclic dependencies.
+  // Dagre orders cards and routes long or cyclic dependencies within the dependency ranks.
   if (cards.size < 24 || !placeDependencyLayers(graph, loopSpace)) dagre.layout(graph);
   const nodes = new Map(graph.nodes().map(id => {
     const { x, y, width, height } = graph.node(id);

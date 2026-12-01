@@ -53,3 +53,21 @@ test('cyclic graphs and graphs with links spanning a layer use the existing layo
   const { cards, edges } = fixture([[0, 1], [1, 2], [2, 0]]);
   assert.equal(arrange(cards, edges).nodes.size, cards.size);
 });
+
+test('places roots at the left and each child one rank beyond its deepest parent', () => {
+  // A shared child has parents at different depths, plus an unrelated table.
+  const { cards, edges } = fixture([[2, 3], [0, 1], [1, 3], [3, 4]], 6);
+  const { nodes } = arrange(cards, edges);
+  const x = id => nodes.get(String(id)).x;
+  assert.equal(x(0), x(2));
+  assert.equal(x(0), x(5));
+  assert.ok(x(0) < x(1) && x(1) < x(3) && x(3) < x(4));
+});
+
+test('keeps incoming and outgoing references forward around a cycle', () => {
+  const { cards, edges } = fixture([[0, 1], [1, 2], [2, 1], [1, 3], [2, 3]], 4);
+  const { nodes } = arrange(cards, edges);
+  const x = id => nodes.get(String(id)).x;
+  assert.ok(x(0) < x(1) && x(0) < x(2));
+  assert.ok(x(1) < x(3) && x(2) < x(3));
+});
