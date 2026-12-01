@@ -13,10 +13,13 @@ export function membershipChoices(tables, suggestions, proposed, keepKey) {
     const after = suggestions?.tables.get(table.id)?.group ?? before;
     group(before).before++;
     group(after).after++;
+    const parent = suggestions?.groups.get(after)?.parentKey;
+    if (parent) group(parent).after++;
   }
 
   const active = proposed ? 'after' : 'before';
-  // The key prefixes sort declared groups first, inferred groups next and pending last.
+  // Keep each parent next to its proposed subgroups in the selector.
+  function family(key) { return suggestions?.groups.get(key)?.parentKey ?? key; }
   return [...counts.values()].filter(choice => choice[active] > 0 || choice.key === keepKey)
-    .sort((a, b) => a.key.localeCompare(b.key));
+    .sort((a, b) => family(a.key).localeCompare(family(b.key)) || a.key.localeCompare(b.key));
 }

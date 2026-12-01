@@ -1,5 +1,14 @@
 const compare = (left, right) => left < right ? -1 : left > right ? 1 : 0;
 
+function createGraph(ids) {
+  return new Map(Array.from(ids, id => [id, { parents: new Set(), children: new Set() }]));
+}
+
+function connect(graph, edge) {
+  graph.get(edge.to).children.add(edge.from);
+  graph.get(edge.from).parents.add(edge.to);
+}
+
 function finishOrder(graph) {
   const visited = new Set();
   const order = [];
@@ -39,7 +48,7 @@ function traceOwners(graph, tables) {
     }
     let owner = null;
     if (!inherited.size) {
-      const name = tables.get(representative).meta.subsystem;
+      const name = tables?.get(representative).meta.subsystem;
       owner = name ? 'declared:' + name : 'inferred:' + representative;
       roots.set(owner, name ? { kind: 'declared', name } : { kind: 'inferred', tableId: representative });
     } else if (inherited.size === 1) {
@@ -52,12 +61,75 @@ function traceOwners(graph, tables) {
   return { owners, roots };
 }
 
+function splitFamilies(members, incident, identifying) {
+  const all = createGraph(members);
+  const strong = createGraph(members);
+  for (const id of members) {
+    for (const edge of incident.get(id)) {
+      if (edge.from !== id || !all.has(edge.to)) continue;
+      connect(all, edge);
+      if (identifying.has(edge)) connect(strong, edge);
+    }
+  }
+
+  // Trace identifying FKs again inside this subsystem, without using its own
+  // declaration as evidence. Only families with an actual second table count.
+  const { owners, roots } = traceOwners(strong);
+  const byOwner = new Map();
+  for (const id of members) {
+    const owner = owners.get(id);
+    if (!owner) continue;
+    if (!byOwner.has(owner)) byOwner.set(owner, new Set());
+    byOwner.get(owner).add(id);
+  }
+  const families = [];
+  for (const [owner, ids] of byOwner) {
+    if (ids.size >= 2) families.push({ tableId: roots.get(owner).tableId, ids, identifyingOnly: true });
+  }
+
+  // With surrogate PKs, a disconnected chain still provides a parent and
+  // its details. Ordinary FKs that fork, merge or lead to a shared lookup
+  // are insufficient. Never attach a weak extension to a strong family.
+  for (const [root, node] of all) {
+    if (node.parents.size || node.children.size !== 1) continue;
+    const ids = new Set();
+    let id = root;
+    while (id !== undefined) {
+      const { parents, children } = all.get(id);
+      const keyLinks = strong.get(id);
+      if (parents.size > 1 || children.size > 1 || keyLinks.parents.size || keyLinks.children.size) break;
+      if (incident.get(id).some(edge => edge.to === id && !all.has(edge.from))) break;
+      ids.add(id);
+      id = children.values().next().value;
+    }
+    if (id === undefined) families.push({ tableId: root, ids, identifyingOnly: false });
+  }
+  return families;
+}
+
+function proposeSplits(groups, tables, incident, identifying) {
+  for (const [parentKey, parent] of groups) {
+    if (parent.kind !== 'declared' || parent.members.length < 4) continue;
+    const families = splitFamilies(parent.members, incident, identifying);
+    if (families.length < 2) continue;
+    for (const { tableId, ids, identifyingOnly } of families) {
+      const key = 'split:' + JSON.stringify([parentKey, tableId]);
+      groups.set(key, { kind: 'split', parentKey, tableId, members: [...ids].sort() });
+      for (const id of ids) {
+        const edges = incident.get(id).filter(edge => ids.has(edge.from) && ids.has(edge.to)
+          && (!identifyingOnly || identifying.has(edge)));
+        tables.set(id, { group: key, status: 'suggested', reason: 'split', edges });
+      }
+    }
+    parent.members = parent.members.filter(id => tables.get(id).group === parentKey);
+  }
+}
+
 export function inferSubsystems(model) {
-  const graph = new Map();
+  const graph = createGraph(model.tables.keys());
   const incident = new Map();
   const identifying = new Set();
   for (const id of model.tables.keys()) {
-    graph.set(id, { parents: new Set(), children: new Set() });
     incident.set(id, []);
   }
   const byMapping = model.edges.map(edge => ({
@@ -71,10 +143,7 @@ export function inferSubsystems(model) {
     if (edge.fromColumns.length && edge.fromColumns.every(column => child.primaryKey.includes(column))) {
       identifying.add(edge);
       // A declared child starts its own family even when it identifies with a parent.
-      if (!child.meta.subsystem) {
-        graph.get(edge.to).children.add(edge.from);
-        graph.get(edge.from).parents.add(edge.to);
-      }
+      if (!child.meta.subsystem) connect(graph, edge);
     }
   }
 
@@ -116,5 +185,6 @@ export function inferSubsystems(model) {
   for (const key of [...members.keys()].sort()) {
     groups.set(key, { ...(roots.get(key) ?? { kind: 'pending' }), members: members.get(key) });
   }
+  proposeSplits(groups, tables, incident, identifying);
   return { groups, tables };
 }

@@ -20,10 +20,14 @@ function tableLabel(table, model, display) {
   return label === table.name ? table.displayName : `${label} (${table.displayName})`;
 }
 
-export function proposalGroupName(group, model, display, t) {
+export function proposalGroupName(group, model, display, t, { compact = false } = {}) {
   if (group.kind === 'pending') return t('pending');
   if (group.kind === 'declared') return group.name;
-  return t('proposalTableGroup', tableLabel(model.tables.get(group.tableId), model, display));
+  const label = tableLabel(model.tables.get(group.tableId), model, display);
+  if (group.kind === 'split') {
+    return compact ? label : group.parentKey.slice('declared:'.length) + ' / ' + t('proposalTableGroup', label);
+  }
+  return t('proposalTableGroup', label);
 }
 
 const reasonMessages = {
@@ -41,7 +45,9 @@ export function proposalEvidence(entry, group, model, display, t) {
   const heading = document.createElement('h3');
   heading.textContent = t('proposalEvidence');
   const reason = document.createElement('p');
-  reason.textContent = t(reasonMessages[entry.reason], proposalGroupName(group, model, display, t));
+  reason.textContent = group.kind === 'split'
+    ? t('proposalReasonSplit', group.parentKey.slice('declared:'.length), tableLabel(model.tables.get(group.tableId), model, display))
+    : t(reasonMessages[entry.reason], proposalGroupName(group, model, display, t));
   section.append(heading, reason);
   if (!entry.edges.length) return section;
 

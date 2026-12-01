@@ -230,6 +230,7 @@ export function createDdlReviewViewer(root, {
   let suggestions = null;
   let proposed = false;
   let selectedGroup = 'pending';
+  let comparedSubgroup = null;
   let choices = [];
   let comparisonPins = null;
   const worldPositions = new Map();
@@ -398,6 +399,7 @@ export function createDdlReviewViewer(root, {
     clearDrag();
     model = next;
     proposed = Boolean(subsystemSuggestions);
+    comparedSubgroup = null;
     suggestions = proposed ? inferSubsystems(model) : null;
     comparisonPins = null;
     worldPositions.clear();
@@ -441,6 +443,7 @@ export function createDdlReviewViewer(root, {
   }
 
   function setScope(value) {
+    comparedSubgroup = null;
     comparisonPins = null;
     worldPositions.clear();
     scope = value;
@@ -471,11 +474,23 @@ export function createDdlReviewViewer(root, {
       worldPositions.set(proposed, leaving);
       comparisonPins = new Map([...leaving, ...(worldPositions.get(!proposed) ?? [])]);
     }
+    const previousGroup = selectedGroup;
+    if (proposed) {
+      const parent = suggestions.groups.get(selectedGroup)?.parentKey;
+      if (parent) {
+        if (scope === 'group') comparedSubgroup = selectedGroup;
+        selectedGroup = parent;
+      }
+    } else {
+      suggestions ??= inferSubsystems(model);
+      if (comparedSubgroup) selectedGroup = comparedSubgroup;
+      comparedSubgroup = null;
+    }
     proposed = !proposed;
-    if (proposed) suggestions ??= inferSubsystems(model);
     selected = null;
     selectedEdge = null;
     refreshSubsystems();
+    if (scope === 'group' && selectedGroup !== previousGroup) restorePlacements();
     if (scope === 'all') {
       renderList();
       updateComparison();
@@ -494,19 +509,28 @@ export function createDdlReviewViewer(root, {
     legend.hidden = !model;
     proposalLegend.hidden = !model || !boundaries;
     if (!model) return;
+    const subgroups = proposed ? choices.filter(({ key }) => {
+      const parent = suggestions.groups.get(key)?.parentKey;
+      return parent && (scope === 'all' || parent === selectedGroup);
+    }).length : 0;
     let summary;
     if (scope === 'group') {
       const choice = choices.find(item => item.key === selectedGroup);
       const name = groupName(selectedGroup);
-      summary = proposed ? t('membershipCounts', name, choice.before, choice.after)
-        : t('currentMembershipCount', name, choice.before);
+      if (!proposed) summary = t('currentMembershipCount', name, choice.before);
+      else if (suggestions.groups.get(selectedGroup)?.parentKey || (subgroups && choice.before === choice.after)) {
+        summary = t('currentMembershipCount', name, choice.after);
+      } else summary = t('membershipCounts', name, choice.before, choice.after);
     } else {
       const tables = tablesInSchema();
-      const unassigned = tables.filter(table => !table.meta.subsystem).length;
-      const newlyAssigned = proposed ? tables.filter(table => suggestions.tables.get(table.id).status === 'suggested').length : 0;
-      summary = proposed ? t('allMembershipsProposed', tables.length, newlyAssigned)
-        : t('allMembershipsCurrent', tables.length, unassigned);
+      const unassigned = tables.filter(table => !table.meta.subsystem);
+      if (proposed) {
+        const newlyAssigned = unassigned.filter(table => suggestions.tables.get(table.id).status === 'suggested').length;
+        summary = subgroups && !newlyAssigned ? t('tableCount', tables.length)
+          : t('allMembershipsProposed', tables.length, newlyAssigned);
+      } else summary = t('allMembershipsCurrent', tables.length, unassigned.length);
     }
+    if (subgroups) summary += ' · ' + t('splitCount', subgroups);
     comparisonSummary.textContent = summary;
     comparisonSummary.title = summary;
   }
@@ -536,7 +560,7 @@ export function createDdlReviewViewer(root, {
     group.replaceChildren(...choices.map(({ key }) => {
       // Existing declared names remain valid select values. Reserve a prefix for provisional groups.
       const name = groupName(key);
-      const value = key === 'pending' ? '' : key.startsWith('inferred:') ? '~' + key : name.replace(/^~/, '~~');
+      const value = key === 'pending' ? '' : key.startsWith('declared:') ? name.replace(/^~/, '~~') : '~' + key;
       const option = element('option', { value, 'data-key': key }, name);
       option.selected = key === selectedGroup;
       return option;
@@ -544,7 +568,12 @@ export function createDdlReviewViewer(root, {
   }
 
   function baseTables() {
-    return tablesInSchema().filter(table => scope === 'all' || groupKey(table) === selectedGroup);
+    const tables = tablesInSchema();
+    if (scope === 'all') return tables;
+    return tables.filter(table => {
+      const key = groupKey(table);
+      return key === selectedGroup || (proposed && suggestions.groups.get(key)?.parentKey === selectedGroup);
+    });
   }
 
   function renderList() {
@@ -786,12 +815,17 @@ export function createDdlReviewViewer(root, {
       }, {
         class: 'column-toggle', 'aria-expanded': String(expanded), 'aria-controls': rowId,
       });
-      const membership = groupName(groupKey(table));
-      const added = proposed && suggestions.tables.get(id).status === 'suggested';
-      const tag = element('span', {
-        class: 'tag membership-tag' + (added ? ' proposal-tag membership-added' : ''),
-        id: rowId + '-tag', title: membership,
-      }, membership);
+      const key = groupKey(table);
+      const membership = groupName(key);
+      const split = proposed && suggestions.groups.get(key)?.kind === 'split';
+      const added = proposed && !split && suggestions.tables.get(id).status === 'suggested';
+      const tag = element('span', { class: 'tag membership-tag', id: rowId + '-tag', title: membership });
+      if (split) {
+        tag.classList.add('membership-split');
+        tag.append(element('span', { 'aria-hidden': 'true' }, proposalGroupName(suggestions.groups.get(key), model, display, t, { compact: true })),
+          element('span', { class: 'proposal-sr' }, membership));
+      } else tag.textContent = membership;
+      if (added) tag.classList.add('proposal-tag', 'membership-added');
       if (added) tag.append(element('span', { class: 'proposal-sr' }, ' · ' + t('proposalSuggested')));
       tableButton.setAttribute('aria-describedby', tag.id);
       if (proposed) node.dataset.proposalTable = card.external ? 'adjacent' : 'member';

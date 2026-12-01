@@ -20,6 +20,8 @@ Choose a subsystem in the table menu. With **Preview suggestions** off, **Curren
 
 The example opens on **受注** (Orders), which has one member in Current. In Proposed, **受注明細** (Order lines) joins it. Select the order lines table to see the foreign key behind that suggestion. [Open the example](https://mk3008.github.io/ddl-review-sdk/?example=subsystems).
 
+In the Sales example, all four tables belong to **販売** (Sales) in Current. Turn on **Preview suggestions** to see two proposed groups within Sales. **受注** (Orders) and **請求** (Invoices) each group a header with its lines. Select either group in the subsystem menu to inspect its two tables. [Open the Sales split example](https://mk3008.github.io/ddl-review-sdk/?example=split).
+
 ## DDL comments
 
 ```sql

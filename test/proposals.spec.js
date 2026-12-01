@@ -150,6 +150,62 @@ test('compares the public example from the diagram on mobile with the drawer clo
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
 });
 
+test('previews a split of an existing subsystem and compares a subgroup with its original parent', async ({ page }) => {
+  await page.goto('/?example=split');
+  const group = subsystem(page);
+  const summary = page.locator('.comparison-summary');
+  const tags = page.locator('.table-card header .membership-tag');
+  const editor = page.getByRole('textbox', { name: 'DDL', exact: true });
+  await page.getByRole('button', { name: 'Show DDL' }).click();
+  const original = await editor.inputValue();
+  await page.getByRole('dialog').getByRole('button', { name: 'Close', exact: true }).click();
+
+  await expect(preview(page)).not.toBeChecked();
+  await expect(group.getByRole('option')).toHaveText(['販売']);
+  await expect(tags).toHaveText(['販売', '販売', '販売', '販売']);
+  const parent = await group.inputValue();
+  await preview(page).click();
+  await expect(group).toHaveValue(parent);
+  await expect(group.getByRole('option')).toHaveCount(3);
+  await expect(group.getByRole('option', { name: /販売.*請求.*proposed/ })).toHaveCount(1);
+  await expect(summary).toContainText('2 proposed subgroups');
+  await expect(page.locator('.table-entry')).toHaveCount(4);
+  for (const [table, family] of [['受注', '受注'], ['受注明細', '受注'], ['請求', '請求'], ['請求明細', '請求']]) {
+    await expect(card(page, table).locator('.membership-tag')).toContainText(family);
+  }
+  await expect(page.locator('g[data-proposal-edge="crossing"]')).toHaveCount(1);
+  await card(page, '請求明細').getByRole('button', { name: '請求明細', exact: true }).click();
+  const evidence = page.locator('.popover .proposal-evidence');
+  await expect(evidence).toContainText('販売');
+  await expect(evidence.getByRole('listitem')).toHaveText(/請求明細.*請求ID.*請求/);
+  await page.getByRole('button', { name: 'Close details' }).click();
+
+  const child = await choose(group, /販売.*受注.*proposed/);
+  await expect(page.locator('.table-entry')).toHaveCount(2);
+  await expect(page.locator('.table-entry', { hasText: /^受注$/ })).toBeVisible();
+  await expect(page.locator('.table-entry', { hasText: /^受注明細$/ })).toBeVisible();
+
+  // On a phone the same switch remains accessible with the table drawer closed.
+  await page.setViewportSize({ width: 390, height: 844 });
+  const drawer = page.getByRole('dialog', { name: 'Table list' });
+  await expect(drawer).toBeHidden();
+  await preview(page).click();
+  await expect(summary).toHaveText('販売 · 4 tables');
+  await expect(tags).toHaveText(['販売', '販売', '販売', '販売']);
+  await page.getByRole('button', { name: 'Open table menu' }).click();
+  await expect(group).toHaveValue(parent);
+  await expect(group.getByRole('option')).toHaveText(['販売']);
+  await drawer.getByRole('button', { name: 'Close table menu' }).click();
+
+  await preview(page).click();
+  await expect(page.locator('.table-card:not(.boundary)')).toHaveCount(2);
+  await page.getByRole('button', { name: 'Open table menu' }).click();
+  await expect(group).toHaveValue(child);
+  await drawer.getByRole('button', { name: 'Close table menu' }).click();
+  await page.getByRole('button', { name: 'Show DDL' }).click();
+  await expect(editor).toHaveValue(original);
+});
+
 test('retains a proposed-only family when viewing its empty current membership', async ({ page }) => {
   await page.goto('/');
   await loadDDL(page);

@@ -41,3 +41,30 @@ test('retains a selected empty counterpart when switching either way', () => {
   assert.deepEqual(membershipChoices(tables, suggestions, true, pending.key), [family, pending]);
   assert.deepEqual(membershipChoices([], suggestions, true, family.key), []);
 });
+
+test('counts proposed subgroups under their parent and respects the active schema', () => {
+  const model = parseSchema(`
+    CREATE TABLE billing.orders (id integer PRIMARY KEY);
+    CREATE TABLE billing.line (id integer PRIMARY KEY REFERENCES billing.orders);
+    CREATE TABLE ledger.invoice (id integer PRIMARY KEY);
+    CREATE TABLE ledger.item (id integer PRIMARY KEY REFERENCES ledger.invoice);
+    CREATE TABLE billing.code (id integer PRIMARY KEY);
+    COMMENT ON TABLE billing.orders IS '{"subsystem":"Sales"}';
+    COMMENT ON TABLE billing.line IS '{"subsystem":"Sales"}';
+    COMMENT ON TABLE ledger.invoice IS '{"subsystem":"Sales"}';
+    COMMENT ON TABLE ledger.item IS '{"subsystem":"Sales"}';
+    COMMENT ON TABLE billing.code IS '{"subsystem":"Sales"}';
+  `);
+  const suggestions = inferSubsystems(model);
+  const tables = [...model.tables.values()];
+  const group = name => suggestions.tables.get(tables.find(table => table.name === name).id).group;
+  const parent = { key: 'declared:Sales', before: 5, after: 5 };
+  const orders = { key: group('orders'), before: 0, after: 2 };
+  const invoice = { key: group('invoice'), before: 0, after: 2 };
+  assert.deepEqual(membershipChoices(tables, suggestions, false), [parent]);
+  assert.deepEqual(membershipChoices(tables, suggestions, true), [parent, orders, invoice]);
+  const billing = tables.filter(table => table.schema === 'billing');
+  assert.deepEqual(membershipChoices(billing, suggestions, true), [
+    { key: parent.key, before: 3, after: 3 }, orders,
+  ]);
+});

@@ -84,3 +84,93 @@ test('requires every FK column in the child PK and preserves explicitly declared
   assert.equal(tables.get(id('history')).group, tables.get(id('change')).group);
   assert.deepEqual(tables.get(id('history')).edges[0].fromColumns, ['book', 'seq']);
 });
+
+function declarations(names, subsystem = 'Sales') {
+  return names.map(name => `COMMENT ON TABLE ${name} IS '${JSON.stringify({ subsystem })}'`);
+}
+
+test('splits two identified families inside one declared subsystem and leaves ambiguous tables at the parent', () => {
+  const ddl = [
+    'CREATE TABLE purchase (id int PRIMARY KEY)',
+    'CREATE TABLE invoice (id int PRIMARY KEY, purchase_id int REFERENCES purchase)',
+    'CREATE TABLE product (id int PRIMARY KEY)',
+    'CREATE TABLE purchase_line (p int REFERENCES purchase, n int, item int REFERENCES product, PRIMARY KEY (p,n))',
+    'CREATE TABLE invoice_line (i int REFERENCES invoice, n int, item int REFERENCES product, PRIMARY KEY (i,n))',
+    'CREATE TABLE reconciliation (p int REFERENCES purchase, i int REFERENCES invoice, PRIMARY KEY (p,i))',
+    'CREATE TABLE other (id int PRIMARY KEY REFERENCES purchase)',
+    ...declarations(['purchase', 'invoice', 'purchase_line', 'product', 'reconciliation']),
+    ...declarations(['other'], 'Elsewhere'),
+  ];
+  function analyze(statements) {
+    const model = parseSchema(statements.join(';') + ';');
+    const { groups, tables } = inferSubsystems(model);
+    for (const [parent, child] of [['purchase', 'purchase_line'], ['invoice', 'invoice_line']]) {
+      const rootId = id(parent);
+      const key = 'split:' + JSON.stringify(['declared:Sales', rootId]);
+      assert.deepEqual(groups.get(key), {
+        kind: 'split', parentKey: 'declared:Sales', tableId: rootId, members: [rootId, id(child)].sort(),
+      });
+      const evidence = model.edges.find(edge => edge.to === rootId && edge.from === id(child));
+      for (const name of [parent, child]) {
+        assert.deepEqual(tables.get(id(name)), { group: key, status: 'suggested', reason: 'split', edges: [evidence] });
+      }
+    }
+    assert.deepEqual(groups.get('declared:Sales').members, ['product', 'reconciliation'].map(id));
+    assert.equal(tables.get(id('reconciliation')).group, 'declared:Sales');
+    assert.equal(tables.get(id('product')).group, 'declared:Sales');
+    assert.equal(tables.get(id('other')).group, 'declared:Elsewhere');
+    assert.equal(model.tables.get(id('purchase')).meta.subsystem, 'Sales');
+    assert.equal(model.tables.get(id('invoice_line')).meta.subsystem, undefined);
+    return groups;
+  }
+  const reversed = ddl.toReversed();
+  assert.deepEqual(analyze(ddl), analyze([
+    ...reversed.filter(statement => statement.startsWith('CREATE')),
+    ...reversed.filter(statement => statement.startsWith('COMMENT')),
+  ]));
+});
+
+test('supports independent surrogate-key detail chains without including shared lookups', () => {
+  const statements = [
+    'CREATE TABLE purchase (id int PRIMARY KEY)',
+    'CREATE TABLE purchase_line (id int PRIMARY KEY, p int REFERENCES purchase)',
+    'CREATE TABLE purchase_note (id int PRIMARY KEY, line int REFERENCES purchase_line)',
+    'CREATE TABLE invoice (id int PRIMARY KEY)',
+    'CREATE TABLE invoice_line (id int PRIMARY KEY, i int REFERENCES invoice)',
+    'CREATE TABLE currency (id int PRIMARY KEY)',
+    'CREATE TABLE fee (id int PRIMARY KEY, currency int REFERENCES currency)',
+    'CREATE TABLE tariff (id int PRIMARY KEY, currency int REFERENCES currency)',
+    'CREATE TABLE region (id int PRIMARY KEY)',
+    'CREATE TABLE zone (id int PRIMARY KEY, region int REFERENCES region)',
+    'CREATE TABLE address (id int PRIMARY KEY, region int REFERENCES region)',
+    ...declarations(['purchase', 'purchase_line', 'purchase_note', 'invoice', 'invoice_line', 'currency', 'fee', 'tariff', 'region', 'zone']),
+    ...declarations(['address'], 'Elsewhere'),
+  ];
+  const model = parseSchema(statements.join(';') + ';');
+  const { tables, groups } = inferSubsystems(model);
+  const sales = groups.get('declared:Sales');
+  assert.deepEqual(sales.members, ['currency', 'fee', 'region', 'tariff', 'zone'].map(id));
+  for (const names of [['purchase', 'purchase_line', 'purchase_note'], ['invoice', 'invoice_line']]) {
+    const group = groups.get(tables.get(id(names[0])).group);
+    assert.equal(group.kind, 'split');
+    assert.equal(group.tableId, id(names[0]));
+    assert.deepEqual(group.members, names.map(id).sort());
+    for (const member of group.members) assert.ok(tables.get(member).edges.length > 0);
+  }
+});
+
+test('requires two multi-table families before subdividing a declared subsystem', () => {
+  const ddl = [
+    'CREATE TABLE sale (id int PRIMARY KEY)',
+    'CREATE TABLE detail (id int PRIMARY KEY REFERENCES sale)',
+    'CREATE TABLE lone_a (id int PRIMARY KEY)',
+    'CREATE TABLE lone_b (id int PRIMARY KEY)',
+    ...declarations(['sale', 'detail', 'lone_a', 'lone_b']),
+  ];
+  const analyze = statements => inferSubsystems(parseSchema(statements.join(';') + ';')).groups;
+  assert.deepEqual([...analyze(ddl).keys()], ['declared:Sales']);
+  assert.deepEqual([...analyze(ddl.map(s => s.replace(' PRIMARY KEY REFERENCES sale', ' PRIMARY KEY'))).keys()], ['declared:Sales']);
+  const twoFamilies = analyze(ddl.map(s => s.replace('lone_b (id int PRIMARY KEY)', 'lone_b (id int PRIMARY KEY, a int REFERENCES lone_a)')));
+  assert.deepEqual(twoFamilies.get('declared:Sales').members, []);
+  assert.equal([...twoFamilies.values()].filter(g => g.kind === 'split').length, 2);
+});

@@ -493,6 +493,7 @@
 .ddl-review [data-proposal-table="member"] > header { background: #dce8f4; }
 .ddl-review [data-proposal-table="adjacent"] > header { background: #f5f1ec; }
 .ddl-review .membership-tag { color: var(--muted); background: white; }
+.ddl-review .membership-split { color: #365273; background: #dee8f2; }
 .ddl-review .membership-added { color: var(--blue); background: #dae8f5; }
 .ddl-review .membership-added::before { content: '+'; margin-inline-end: 2px; }
 .ddl-review [data-proposal-edge="internal"] { --proposal-line: var(--blue-emphasis); --proposal-weight: 2px; }
