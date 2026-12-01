@@ -171,6 +171,9 @@ test('toggles the desktop menu and remembers its state across viewport changes',
   const sidebar = page.getByRole('complementary', { name: 'テーブル一覧' });
   const canvas = page.locator('.graph-canvas');
   await expect(menu).toHaveAccessibleName('テーブルメニューを閉じる');
+  const headerTitle = page.getByRole('heading', { name: 'DDL Review', exact: true });
+  const [menuBox, titleBox] = await Promise.all([menu.boundingBox(), headerTitle.boundingBox()]);
+  expect(titleBox.x - menuBox.x - menuBox.width).toBeCloseTo(9, 0);
   await expect(sidebar).toBeVisible();
   const openWidth = (await canvas.boundingBox()).width;
 

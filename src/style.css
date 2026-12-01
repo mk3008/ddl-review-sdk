@@ -31,14 +31,13 @@
 .ddl-review .page-header {
   min-height: var(--header-height);
   display: flex;
-  justify-content: space-between;
   align-items: center;
   gap: 9px;
   padding: 5px 10px;
   color: white;
   background: #0f172a;
 }
-.ddl-review .heading-text { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+.ddl-review .heading-text { display: flex; flex: 1; align-items: baseline; gap: 10px; min-width: 0; text-align: start; }
 .ddl-review h1 { font-size: 16px; line-height: 1.3; flex: none; }
 .ddl-review .source-name {
   display: block;
@@ -394,7 +393,6 @@
 .ddl-review .menu-toggle { flex: none; }
 
 @media (max-width: 670px) {
-  .ddl-review .page-header .heading-text { flex: 1; }
   .ddl-review .workspace { display: block; }
   .ddl-review .viewport { height: max(280px, calc(100dvh - var(--header-height))); }
   .ddl-review .legend { display: none; }
