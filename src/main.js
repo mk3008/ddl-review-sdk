@@ -5,5 +5,5 @@ import subsystemExample from './subsystem-example.sql?raw';
 
 document.title = `DDL Review v${version}`;
 const showSubsystems = new URLSearchParams(location.search).get('example') === 'subsystems';
-const viewer = createDdlReviewViewer(document.querySelector('#app'), { subsystemSuggestions: showSubsystems });
+const viewer = createDdlReviewViewer(document.querySelector('#app'));
 viewer.setDDL({ sql: showSubsystems ? subsystemExample : example });

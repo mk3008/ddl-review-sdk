@@ -16,7 +16,9 @@ Open a UTF-8 SQL file or edit the current SQL with **Show DDL** and **Apply**. T
 
 ### Review subsystem suggestions
 
-Open **Subsystem suggestions** in the table menu and choose a group. Tables with a declared `subsystem` anchor the suggestions. Select a table to inspect the foreign keys behind its suggested membership. Dashed lines mark references across the selected boundary. **Undecided** collects tables whose ownership needs review. Suggestions are read-only. [Try the order and shipping example](https://mk3008.github.io/ddl-review-sdk/?example=subsystems).
+Choose a subsystem in the table menu. With **Preview suggestions** off, **Current** shows the membership declared in the DDL. Switch it on to see **Proposed** for the same subsystem. The preview is read-only.
+
+The example opens on **受注** (Orders), which has one member in Current. In Proposed, **受注明細** (Order lines) joins it. Select the order lines table to see the foreign key behind that suggestion. [Open the example](https://mk3008.github.io/ddl-review-sdk/?example=subsystems).
 
 ## DDL comments
 
@@ -56,7 +58,7 @@ viewer.setDDL({ sql: ddlText, sourceName: fileName, dialect: 'sqlite' });
 
 Set `dialect: 'sqlite'` for SQLite/D1 snapshots. Embedded mode fills the host container and hides the file picker and editor by default. Use `openFile` and `editDDL` to control those features, `onClose` to provide a return action, and `--ddl-header-background` and `--ddl-header-color` to theme the header. Call `viewer.destroy()` when removing the view.
 
-Pass `subsystemSuggestions: true` to `createDdlReviewViewer` to open the suggestions when loading a snapshot.
+The viewer starts in **Current**. Pass `subsystemSuggestions: true` to `createDdlReviewViewer` to start each snapshot in **Proposed**.
 
 ## Development
 

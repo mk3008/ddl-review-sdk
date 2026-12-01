@@ -24,3 +24,27 @@ test('keeps existing table coordinates and reserves the full area of a self-refe
   assert.ok(layout.nodes.get('next').y >= 160);
   assert.ok(layout.nodes.get('beside').y - selfLoopHeadroom(layout.loopSpace, 'beside') >= 160);
 });
+
+test('opening boundary cards keeps clear positions and moves only collisions as their rows expand', () => {
+  const pinned = new Map([
+    ['anchor', { x: 52, y: 118.5 }],
+    ['upper', { x: 388, y: 38 }],
+    ['lower', { x: 388, y: 174 }],
+    ['fixed', { x: 388, y: 620 }],
+  ]);
+  const layout = { nodes: new Map(pinned), loopSpace: new Map() };
+  layout.nodes.set('new', { x: 388, y: 12 });
+  const heights = new Map([['anchor', 75], ['upper', 478], ['lower', 478], ['fixed', 95], ['new', 75]]);
+  const cards = new Map([...heights].map(([id, height]) => [id, { metrics: { height } }]));
+  const resized = new Set(['upper', 'lower']);
+  expandProposalLayout(layout, cards, pinned, resized);
+  for (const key of ['anchor', 'upper', 'fixed']) assert.deepEqual(layout.nodes.get(key), pinned.get(key));
+  assert.equal(layout.nodes.get('lower').x, 388);
+  assert.ok(layout.nodes.get('lower').y >= pinned.get('fixed').y + heights.get('fixed'));
+  const column = [...layout.nodes].filter(([, { x }]) => x === 388).sort((a, b) => a[1].y - b[1].y);
+  for (let i = 1; i < column.length; i++) {
+    const [id, point] = column[i - 1];
+    assert.ok(column[i][1].y >= point.y + heights.get(id));
+  }
+  assert.equal(pinned.get('lower').y, 174);
+});
