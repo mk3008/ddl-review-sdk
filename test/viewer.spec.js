@@ -47,7 +47,7 @@ test('reviews a schema and opens a local SQL file without sending it over HTTP',
   await page.locator('.table-card .column').filter({ hasText: 'reservation_id' }).click();
   await expect(page.locator('.popover')).toContainText('この依頼を受けた元の宿泊予約。');
   await expect(page.locator('.popover strong')).toHaveText('reservation_id');
-  await expect(page.locator('.column.highlighted .column-label')).toHaveText(['reservation_id', 'id']);
+  await expect(page.locator('.column.highlighted .column-label')).toHaveText(['reservation_id']);
   await expect(page.locator('.popover .secondary-name')).toHaveText('宿泊予約ID');
   await expect(page.locator('.edge-active .edge-label')).toHaveText(['1', '0..N']);
   const [bubble, target] = await Promise.all([
@@ -402,6 +402,12 @@ test('anchors single-column keys to rows and composite keys to table headers', a
   const crossTable = graph.find(edge => edge.title === 'tenant_id → entry_tenant\nid → entry_id');
   expect(crossTable.paths).toHaveLength(1);
   expect(crossTable.paths[0].start).toBeCloseTo(crossTable.headerY - 1, 0);
+
+  await page.locator('.table-card').filter({ has: page.getByRole('button', { name: 'entry', exact: true }) })
+    .locator('.column[title=tenant_id]').click();
+  await expect(page.locator('.column.highlighted .column-label')).toHaveText(['tenant_id']);
+  await expect(page.locator('.edge-active')).toHaveCount(2);
+  await page.getByRole('button', { name: '説明を閉じる' }).click();
 
   const relation = page.getByRole('button', { name: /^entry → note · / });
   const selfRelation = page.getByRole('button', { name: /^entry → entry · / });

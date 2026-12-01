@@ -501,16 +501,6 @@ export function createDdlReviewViewer(root, { openFile = true, title: headingTit
     local.setAttribute('aria-pressed', language === 'local');
     physical.setAttribute('aria-pressed', language === 'physical');
     if (!model) return;
-    const related = new Map();
-    if (selected?.column !== undefined) {
-      for (const edge of visibleEdges.filter(isActive)) {
-        for (const [id, columns] of [[edge.from, edge.fromColumns], [edge.to, edge.toColumns]]) {
-          const existing = related.get(id) ?? new Set();
-          for (const col of columns) existing.add(col);
-          related.set(id, existing);
-        }
-      }
-    }
     cardNodes.clear();
     rowNodes.clear();
     stage.replaceChildren(drawEdges());
@@ -561,10 +551,10 @@ export function createDdlReviewViewer(root, { openFile = true, title: headingTit
       const renderedRows = new Map();
       for (const key of columns) {
         const column = table.columns.get(key);
-        const mark = (active && selected?.column === key) || related.get(id)?.has(key);
+        const mark = active && selected.column === key;
         const row = button('', () => select({ id, column: key }), {
           class: mark ? 'column highlighted' : 'column', title: column.name,
-          'aria-pressed': String(active && selected.column === key),
+          'aria-pressed': String(mark),
         });
         const badges = element('span', { class: 'badges' });
         if (column.primary) badges.append(element('span', { class: 'tag pk' }, 'PK'));
