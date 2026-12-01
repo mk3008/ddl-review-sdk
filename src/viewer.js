@@ -3,6 +3,9 @@ import { arrange, cardMetrics, cardWidth, connectionPath, selfLoopHeadroom } fro
 import { icons } from './icons.js';
 import { version } from '../package.json';
 import { readSaved, writeSaved, diagramKey } from './preferences.js';
+import { inferSubsystems } from './subsystem-proposals.js';
+import { proposalGroupName, proposalEvidence } from './proposal-details.js';
+import { expandProposalLayout } from './proposal-layout.js';
 import { SchemaError, translate } from './messages.js';
 import './style.css';
 
@@ -94,6 +97,7 @@ function labelIconButton(control, label) {
 
 export function createDdlReviewViewer(root, {
   embedded = false, openFile = !embedded, editDDL = !embedded, title: headingTitle = `DDL Review v${version}`, onClose,
+  subsystemSuggestions = false,
 } = {}) {
   const storagePrefix = 'ddl-review:v1:' + (embedded ? 'embedded:' : 'standalone:');
   const settingsKey = storagePrefix + 'settings';
@@ -169,6 +173,14 @@ export function createDdlReviewViewer(root, {
   const main = label(element('section', { class: 'graph' }), 'graph');
   const all = action('all', () => setScope('all'));
   const groups = action('subsystem', () => setScope('group'));
+  const proposalOptions = label(element('div', { class: 'proposal-options', role: 'group', id: prefix + '-proposals', hidden: '' }), 'candidate');
+  const proposalToggle = button('', toggleProposals, { class: 'proposal-toggle', 'aria-controls': proposalOptions.id });
+  proposalToggle.append(glyph(icons.group), text('span', 'proposals'), glyph(icons.chevronDown));
+  const proposalCurrent = button('', openProposalMenu, { class: 'proposal-current', hidden: '' });
+  const proposalLegend = element('div', { class: 'proposal-legend', hidden: '' },
+    text('span', 'proposalInternal', { 'data-kind': 'internal' }),
+    text('span', 'proposalCrossing', { 'data-kind': 'crossing' }),
+  );
   const local = action('localName', () => setLanguage('local'));
   const physical = action('physicalName', () => setLanguage('physical'));
   const external = element('input', { type: 'checkbox', checked: '' });
@@ -209,6 +221,8 @@ export function createDdlReviewViewer(root, {
   let selected = null;
   let selectedEdge = null;
   let scope = 'all';
+  let suggestions = null;
+  let review = null;
   let language = saved?.language === 'physical' ? 'physical' : 'local';
   let zoom = 1;
   let pan = { x: 0, y: 0 };
@@ -264,13 +278,14 @@ export function createDdlReviewViewer(root, {
     text('span', 'scope', { class: 'filter-label' }),
     label(element('div', { class: 'seg' }, groups, all), 'scope'),
     groupFilter,
+    proposalToggle, proposalOptions,
     element('div', { class: 'list-heading' }, text('h2', 'tables'), count),
     search,
     list,
     settings,
   );
   canvas.append(stage);
-  viewport.append(canvas, popup, zoomBar, legend);
+  viewport.append(canvas, popup, zoomBar, legend, proposalCurrent, proposalLegend);
   main.append(viewport);
   const workspace = element('div', { class: 'workspace' }, sidebar, main);
   shell.append(heading, status, workspace, dialog, drawer);
@@ -351,6 +366,7 @@ export function createDdlReviewViewer(root, {
   function resetLayout() {
     clearDrag();
     placements.clear();
+    if (review) review.pins = null;
     savePlacements();
     render({ fitToView: true });
     canvas.focus({ preventScroll: true });
@@ -368,6 +384,8 @@ export function createDdlReviewViewer(root, {
     }
     clearDrag();
     model = next;
+    suggestions = null;
+    review = null;
     currentInput = { sql, sourceName: name, dialect };
     sourceName.textContent = name;
     sourceName.title = name;
@@ -389,6 +407,7 @@ export function createDdlReviewViewer(root, {
     currentError = null;
     diagnosticsButton.hidden = !model.diagnostics.length;
     labelIconButton(diagnosticsButton, t('issueCount', model.diagnostics.length));
+    if (subsystemSuggestions) startProposals(false);
     render({ fitToView: true });
   }
 
@@ -400,15 +419,135 @@ export function createDdlReviewViewer(root, {
     language = value;
     saveSettings();
     renderList();
+    updateProposalControls();
     refreshGraph();
     renderPopup();
   }
 
   function setScope(value) {
+    review = null;
     scope = value;
     restorePlacements();
     selected = null;
     render({ fitToView: true });
+  }
+
+  function startProposals(keepPositions) {
+    suggestions ??= inferSubsystems(model);
+    review = {
+      key: null, previousScope: scope,
+      pins: keepPositions && scope === 'group' ? new Map(layout.nodes) : null,
+      previousView: keepPositions && scope === 'group' ? { pan: { ...pan }, zoom } : null,
+    };
+    const priorGroup = [...suggestions.groups].find(([, g]) => g.kind === 'declared' && g.name === group.value);
+    if (scope === 'group' && priorGroup) review.key = priorGroup[0];
+    scope = 'all';
+    restorePlacements();
+  }
+
+  function toggleProposals() {
+    if (!model) return;
+    const wasGrouped = (review?.previousScope ?? scope) === 'group';
+    if (review) {
+      scope = review.previousScope;
+      if (review.previousView) ({ pan, zoom } = review.previousView);
+      review = null;
+      restorePlacements();
+    } else {
+      startProposals(true);
+    }
+    if (wasGrouped) render();
+    else {
+      updateProposalControls();
+      paintProposals();
+      renderPopup();
+    }
+  }
+
+  function openProposalMenu() {
+    if (narrow.matches && !drawer.open) drawer.showModal();
+    if (!narrow.matches && !desktopMenuOpen) {
+      desktopMenuOpen = true;
+      placeSidebar();
+      saveSettings();
+    }
+    updateMenuButton();
+    proposalOptions.querySelector('[aria-pressed=true]')?.focus();
+  }
+
+  function updateProposalControls() {
+    proposalToggle.disabled = !model;
+    proposalToggle.setAttribute('aria-expanded', String(Boolean(review)));
+    proposalCurrent.hidden = proposalLegend.hidden = proposalOptions.hidden = !review;
+    legend.hidden = !model || Boolean(review);
+    if (!review) {
+      proposalOptions.replaceChildren();
+      return;
+    }
+    const choices = [];
+    for (const [key, candidate] of suggestions.groups) {
+      const count = candidate.members.reduce((n, id) => n + Number(matchesSchema(model.tables.get(id))), 0);
+      if (count) choices.push({ key, name: proposalGroupName(candidate, model, display, t), count });
+    }
+    if (!choices.some(item => item.key === review.key)) review.key = choices[0]?.key;
+    proposalOptions.replaceChildren(...choices.map(({ key, name, count }) => {
+      const option = button('', () => {
+        if (key !== review.key && (selected || selectedEdge !== null)) setSelection(null, null);
+        review.key = key;
+        markChoice();
+        paintProposals();
+        renderPopup();
+        if (drawer.open) {
+          drawer.close();
+          proposalCurrent.focus({ preventScroll: true });
+        }
+      }, { 'data-candidate': key });
+      option.append(element('span', {}, name), element('small', {}, t('resultCount', count)));
+      return option;
+    }));
+    markChoice();
+  }
+
+  function markChoice() {
+    for (const option of proposalOptions.children) {
+      option.setAttribute('aria-pressed', String(option.dataset.candidate === review.key));
+    }
+    const candidate = suggestions.groups.get(review.key);
+    proposalCurrent.replaceChildren(glyph(icons.group), t('candidate') + ' · ' + proposalGroupName(candidate, model, display, t), glyph(icons.chevronDown));
+  }
+
+  function paintProposals() {
+    const adjacent = new Set();
+    for (const edge of visibleEdges) {
+      const node = edgeNodes.get(edge.id);
+      if (!review) {
+        delete node.dataset.proposalEdge;
+        continue;
+      }
+      const parent = suggestions.tables.get(edge.to).group === review.key;
+      const child = suggestions.tables.get(edge.from).group === review.key;
+      if (parent !== child) adjacent.add(parent ? edge.from : edge.to);
+      const internal = parent && child && suggestions.groups.get(review.key).kind !== 'pending';
+      node.dataset.proposalEdge = internal ? 'internal' : parent !== child ? 'crossing' : 'other';
+    }
+    for (const [id, node] of cardNodes) {
+      const tag = node.querySelector('header .tag');
+      tag.classList.toggle('proposal-tag', Boolean(review));
+      if (!review) {
+        delete node.dataset.proposalTable;
+        const card = cards.get(id);
+        tag.textContent = card.external ? card.table.meta.subsystem || t('unassigned') : 'TABLE';
+        tag.removeAttribute('title');
+        node.querySelector('.table-title').removeAttribute('aria-describedby');
+        continue;
+      }
+      const entry = suggestions.tables.get(id);
+      node.dataset.proposalTable = entry.group === review.key ? 'member' : adjacent.has(id) ? 'adjacent' : 'other';
+      tag.textContent = t(entry.status === 'declared' ? 'proposalDeclared' : entry.status === 'suggested' ? 'proposalSuggested' : 'pending');
+      tag.title = proposalGroupName(suggestions.groups.get(entry.group), model, display, t);
+      if (entry.status !== 'pending') tag.append(element('span', { class: 'proposal-sr' }, ' · ' + tag.title));
+      node.querySelector('.table-title').setAttribute('aria-describedby', tag.id);
+    }
   }
 
   function matchesSchema(table) {
@@ -463,7 +602,7 @@ export function createDdlReviewViewer(root, {
     externalSetting.hidden = scope !== 'group';
     search.disabled = !model;
     zoomBar.hidden = !model;
-    legend.hidden = !model;
+    updateProposalControls();
     renderList();
     if (!model) {
       stage.replaceChildren(element('p', { class: 'empty' }, t(openFile ? 'noFile' : 'noDdl')));
@@ -503,6 +642,7 @@ export function createDdlReviewViewer(root, {
     for (const [id, position] of placements) {
       if (layout.nodes.has(id)) layout.nodes.set(id, { ...position });
     }
+    if (review?.pins) expandProposalLayout(layout, cards, review.pins);
     if (fitToView) calculateFit(0.75);
     refreshGraph();
     applyView();
@@ -649,7 +789,7 @@ export function createDdlReviewViewer(root, {
       }, {
         class: 'column-toggle', 'aria-expanded': String(expanded), 'aria-controls': rowId,
       });
-      const tag = element('span', { class: 'tag' }, card.external ? table.meta.subsystem || t('unassigned') : 'TABLE');
+      const tag = element('span', { class: 'tag', id: rowId + '-tag' }, card.external ? table.meta.subsystem || t('unassigned') : 'TABLE');
       node.append(element('header', {}, tableButton, tag, toggle));
       if (card.summary) {
         const expanded = expandedSummaries.has(id);
@@ -696,6 +836,7 @@ export function createDdlReviewViewer(root, {
       cardNodes.set(id, node);
       rowNodes.set(id, renderedRows);
     }
+    if (review) paintProposals();
   }
 
   function markTable(selection, active) {
@@ -804,6 +945,10 @@ export function createDdlReviewViewer(root, {
     if (secondary && secondary !== primary) {
       body.append(element(language === 'physical' ? 'div' : 'code', { class: 'secondary-name' }, secondary));
     }
+    if (review && !column) {
+      const entry = suggestions.tables.get(table.id);
+      body.append(proposalEvidence(entry, suggestions.groups.get(entry.group), model, display, t));
+    }
     if (item.meta.comment) body.append(element('p', {}, item.meta.comment));
     const examples = sampleValues(item.meta);
     if (examples.length) body.append(sampleBlock(t('sample'), examples));
@@ -827,6 +972,10 @@ export function createDdlReviewViewer(root, {
       element('th', { scope: 'col', title: reference.displayName }, display(reference)),
       element('th', { scope: 'col', title: dependent.displayName }, display(dependent)),
     );
+    if (review) {
+      const kind = edgeNodes.get(edge.id).dataset.proposalEdge;
+      body.append(element('p', {}, t(kind === 'internal' ? 'proposalInternal' : kind === 'crossing' ? 'proposalCrossing' : 'proposalContext')));
+    }
     const rows = edge.toColumns.map((name, i) => {
       const target = edge.fromColumns[i];
       return element('tr', {},
@@ -972,18 +1121,19 @@ export function createDdlReviewViewer(root, {
     const bottom = Math.max(...nodes.map(([id, node]) => node.y + cards.get(id).metrics.height)) + 38;
     const width = canvas.clientWidth;
     const height = canvas.clientHeight;
-    zoom = Math.max(minimum, Math.min(1, (width - 14) / (right - left), (height - 55) / (bottom - top)));
-    pan = { x: -left * zoom, y: -top * zoom };
+    const topInset = review ? proposalCurrent.offsetHeight + 8 : 0;
+    zoom = Math.max(minimum, Math.min(1, (width - 14) / (right - left), (height - 55 - topInset) / (bottom - top)));
+    pan = { x: -left * zoom, y: topInset - top * zoom };
     // At the minimum readable zoom the top-left corner of a large graph can be empty.
     const hasVisibleTitle = nodes.some(([, node]) =>
-      (node.x - left) * zoom < width && (node.y - top) * zoom < height - 44);
+      (node.x - left) * zoom < width && (node.y - top) * zoom < height - 44 - topInset);
     if (!hasVisibleTitle) {
       const first = nodes.reduce((best, entry) => {
         const a = best[1], b = entry[1];
         return b.x < a.x || (b.x === a.x && b.y < a.y) ? entry : best;
       });
       const [id, node] = first;
-      pan.y = (38 + selfLoopHeadroom(layout.loopSpace, id) - node.y) * zoom;
+      pan.y = topInset + (38 + selfLoopHeadroom(layout.loopSpace, id) - node.y) * zoom;
     }
   }
 
@@ -1078,6 +1228,7 @@ export function createDdlReviewViewer(root, {
       cards.get(id).metrics.height * zoom, frame.height, grabY);
     const position = { x: (screenX - pan.x) / zoom, y: (screenY - pan.y) / zoom };
     placements.set(id, position);
+    review?.pins?.set(id, position);
     layout.nodes.set(id, position);
     const node = cardNodes.get(id);
     node.style.left = position.x + 'px';
@@ -1163,6 +1314,15 @@ export function createDdlReviewViewer(root, {
     const previous = group.value;
     const names = refreshSubsystems();
     selectedEdge = null;
+    if (review) {
+      if (!names.includes(previous)) review.previousScope = 'all';
+      review.previousView = null;
+      review.pins = null;
+      selected = null;
+      restorePlacements();
+      render({ fitToView: true });
+      return;
+    }
     setScope(names.includes(previous) ? scope : 'all');
   });
   group.addEventListener('change', () => setScope('group'));

@@ -6,6 +6,7 @@
   --blue-emphasis: #45678e;
   --blue-outline: #7893b0;
   --blue-soft: #edf2f8;
+  --proposal-crossing: #826343;
   --header-height: 44px;
   --panel: #f4f7fc;
   color: var(--ink);
@@ -143,7 +144,7 @@
 .ddl-review .edge-label { pointer-events: visiblePainted; cursor: pointer; }
 .ddl-review .edge-muted { opacity: .25; }
 .ddl-review .edges [data-edge]:focus { outline: none; }
-.ddl-review .edge-line { stroke: #7187aa; fill: none; stroke-width: 1.5px; }
+.ddl-review .edge-line { stroke: var(--proposal-line, #7187aa); fill: none; stroke-width: var(--proposal-weight, 1.5px); }
 .ddl-review .edge-active .edge-line,
 .ddl-review .edges [data-edge]:focus-visible .edge-line { stroke: var(--blue-emphasis); stroke-width: 2.7px; }
 .ddl-review .edge-line.dashed { stroke-dasharray: 6 4; }
@@ -392,6 +393,87 @@
 .ddl-review .external-setting input { margin: 0; accent-color: var(--blue); }
 
 .ddl-review .menu-toggle { flex: none; }
+
+.ddl-review .proposal-toggle {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex: none;
+  margin-top: 8px;
+  padding: 6px;
+  border: 0;
+  text-align: start;
+  font-size: 13px;
+  font-weight: 700;
+}
+.ddl-review :is(.proposal-toggle, .proposal-current) svg { width: 16px; height: 16px; flex: none; color: var(--muted); }
+.ddl-review .proposal-toggle .lucide-chevron-down { margin-inline-start: auto; }
+.ddl-review .proposal-toggle[aria-expanded="true"] .lucide-chevron-down { transform: rotate(180deg); }
+.ddl-review .proposal-options { display: grid; gap: 2px; max-height: min(28vh, 210px); min-height: 0; overflow: auto; padding: 2px; }
+.ddl-review .proposal-options button {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 4px 7px;
+  border-color: transparent;
+  text-align: start;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+}
+.ddl-review .proposal-options button[aria-pressed="true"] { color: var(--blue); background: var(--blue-soft); box-shadow: inset 3px 0 var(--blue); font-weight: 650; }
+.ddl-review .proposal-options :is(small, .muted) { flex: none; color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.ddl-review .proposal-current {
+  position: absolute;
+  inset: 8px auto auto 12px;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  max-width: calc(100% - 24px);
+  color: var(--blue);
+  overflow-wrap: anywhere;
+  font-size: 12px;
+  font-weight: 650;
+}
+.ddl-review .proposal-legend {
+  position: absolute;
+  right: 12px;
+  bottom: 64px;
+  max-width: calc(100% - 24px);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px 10px;
+  padding: 4px 7px;
+  color: var(--muted);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: white;
+  pointer-events: none;
+  font-size: 11px;
+}
+.ddl-review .proposal-legend [data-kind] { display: inline-flex; align-items: center; gap: 4px; }
+.ddl-review .proposal-legend [data-kind]::before { content: ''; width: 17px; border-top: 2px solid var(--blue-emphasis); }
+.ddl-review .proposal-legend [data-kind="crossing"]::before { border-top: 2px dashed var(--proposal-crossing); }
+.ddl-review [data-proposal-table="member"]:not(.active) { border-color: var(--blue-emphasis); }
+.ddl-review [data-proposal-table="member"] > header { background: #dce8f4; }
+.ddl-review [data-proposal-table="adjacent"] > header { background: #f5f1ec; }
+.ddl-review [data-proposal-table="other"]:not(.active) { border-color: #bbc7d4; box-shadow: none; }
+.ddl-review [data-proposal-table="other"] > header { background: #f1f4f7; color: var(--muted); }
+.ddl-review .proposal-tag { color: var(--muted); background: white; }
+.ddl-review [data-proposal-edge="internal"] { --proposal-line: var(--blue-emphasis); --proposal-weight: 2px; }
+.ddl-review [data-proposal-edge="crossing"] { --proposal-line: var(--proposal-crossing); --proposal-weight: 2px; }
+.ddl-review [data-proposal-edge="crossing"] .edge-line { stroke-dasharray: 6 4; }
+.ddl-review [data-proposal-edge="other"]:not(.edge-active, .edge-muted, :focus-visible) { opacity: .5; }
+.ddl-review .edges:has([data-proposal-edge]) marker path { fill: context-stroke; }
+.ddl-review .proposal-evidence { margin-top: 8px; padding-top: 7px; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.ddl-review .proposal-evidence p { margin-top: 3px; }
+.ddl-review .proposal-evidence h3 { margin: 0; font-size: 12px; }
+.ddl-review .proposal-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.ddl-review .proposal-evidence ul { margin: 5px 0 0; padding-inline-start: 16px; }
+.ddl-review .proposal-evidence li + li { margin-top: 3px; }
+@media (pointer: coarse) {
+  .ddl-review :is(.proposal-toggle, .proposal-options button, .proposal-current) { min-height: 44px; }
+}
 
 @media (max-width: 670px) {
   .ddl-review .workspace { display: block; }

@@ -14,6 +14,10 @@ Open a UTF-8 SQL file or edit the current SQL with **Show DDL** and **Apply**. T
 - The interface starts in English. The browser remembers your interface language, displayed name style, whether to show references outside the current scope, and desktop menu visibility.
 - Reopen the same DDL snapshot in the same browser to restore dragged table positions. Each subsystem, schema filter, and **All** view has its own layout. **Reset table layout**, next to the zoom controls, restores automatic placement for the current view. The browser stores coordinates and a snapshot fingerprint. Open the SQL file again to use its saved layout.
 
+### Review subsystem suggestions
+
+Open **Subsystem suggestions** in the table menu and choose a group. Tables with a declared `subsystem` anchor the suggestions. Select a table to inspect the foreign keys behind its suggested membership. Dashed lines mark references across the selected boundary. **Undecided** collects tables whose ownership needs review. Suggestions are read-only. [Try the order and shipping example](https://mk3008.github.io/ddl-review-sdk/?example=subsystems).
+
 ## DDL comments
 
 ```sql
@@ -51,6 +55,8 @@ viewer.setDDL({ sql: ddlText, sourceName: fileName, dialect: 'sqlite' });
 ```
 
 Set `dialect: 'sqlite'` for SQLite/D1 snapshots. Embedded mode fills the host container and hides the file picker and editor by default. Use `openFile` and `editDDL` to control those features, `onClose` to provide a return action, and `--ddl-header-background` and `--ddl-header-color` to theme the header. Call `viewer.destroy()` when removing the view.
+
+Pass `subsystemSuggestions: true` to `createDdlReviewViewer` to open the suggestions when loading a snapshot.
 
 ## Development
 

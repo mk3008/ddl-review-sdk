@@ -22,6 +22,10 @@ PostgreSQL のスキーマDDLから、テーブル、列、外部キーをブラ
 
 表示言語の初期値は英語です。表示言語、表示名、範囲外の参照先の表示、PC幅でのメニュー開閉をブラウザに保存します。同じDDLを開くと、ドラッグした表の座標が復元されます。座標はサブシステムとスキーマの組み合わせごとに保存し、「すべて」も独立した配置を持ちます。キャンバスの「テーブル配置を初期化」で、いま表示している範囲を自動配置へ戻せます。保存する配置情報は数値の座標とDDLを識別するためのハッシュです。もう一度ファイルを開くと、保存した座標を使えます。
 
+### サブシステム提案を確認する
+
+左メニューで「サブシステム提案」を開き、候補を選びます。DDLの `subsystem` で所属が指定された表が提案の手掛かりになります。表を選ぶと提案の根拠になった外部キーを確認できます。境界をまたぐ外部キーは破線で表示します。所属の根拠が足りない表は「判断保留」にまとまります。提案は閲覧専用です。[受注と出荷の例を開く](https://mk3008.github.io/ddl-review-sdk/?example=subsystems)
+
 ## DDLコメント
 
 ```sql
@@ -53,6 +57,8 @@ viewer.setDDL({ sql: ddlText, sourceName: configuredPath });
 SQLite/D1の適用後DDLを渡す場合は、`setDDL` の入力に `dialect: 'sqlite'` を指定します。
 
 ファイルを開く機能とDDLエディターは単体モードで表示され、`embedded: true` では非表示です。必要に応じて `openFile` と `editDDL` で個別に切り替えられます。`embedded: true` は高さのあるホスト領域に収まり、ヘッダーの色は `--ddl-header-background` と `--ddl-header-color` で指定できます。`onClose` を渡すとヘッダーからホストの戻る操作を呼べます。画面を破棄するときは `viewer.destroy()` を呼びます。
+
+`createDdlReviewViewer` に `subsystemSuggestions: true` を渡すと、DDLを読み込んだときに提案を表示できます。
 
 ## 開発
 
