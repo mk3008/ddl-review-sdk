@@ -10,10 +10,10 @@ const edgeZone = 36;
 const edgeSpeed = 0.45;
 let instance = 0;
 const own = (object, field) => Object.hasOwn(object, field);
-function sampleValues(meta, limit) {
+function sampleValues(meta) {
   if (!own(meta, 'sample')) return [];
   const values = Array.isArray(meta.sample) ? meta.sample : [meta.sample];
-  return values.slice(0, limit).map(value => typeof value === 'string' ? value : JSON.stringify(value));
+  return values.map(value => typeof value === 'string' ? value : JSON.stringify(value));
 }
 const fold = value => value.normalize('NFKC').toLowerCase();
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
@@ -42,8 +42,8 @@ function element(tag, attrs = {}, ...children) {
   return node;
 }
 
-function sampleBlock(caption, values, className = 'sample-block') {
-  return element('div', { class: className },
+function sampleBlock(caption, values) {
+  return element('div', { class: 'sample-block' },
     element('div', { class: 'sample-caption' }, caption),
     element('ul', { class: 'sample-values', role: 'list' }, ...values.map(value =>
       element('li', { title: value }, value),
@@ -192,6 +192,7 @@ export function createDdlReviewViewer(root, { openFile = true, title: headingTit
   let generation = 0;
   let destroyed = false;
   const folded = new Set();
+  const expandedSummaries = new Set();
   const placements = new Map();
   const cardNodes = new Map();
   const rowNodes = new Map();
@@ -281,6 +282,7 @@ export function createDdlReviewViewer(root, { openFile = true, title: headingTit
     selected = null;
     selectedEdge = null;
     folded.clear();
+    expandedSummaries.clear();
     placements.clear();
     status.hidden = true;
     currentError = null;
@@ -371,10 +373,11 @@ export function createDdlReviewViewer(root, { openFile = true, title: headingTit
       const table = model.tables.get(id);
       const boundary = outside.get(id);
       const columns = folded.has(id) ? [] : [...table.columns.keys()].filter(name => !boundary || boundary.has(name));
-      const samples = boundary ? [] : sampleValues(table.meta, 1);
-      const card = { table, columns, external: Boolean(boundary), samples };
-      cards.set(id, { ...card, metrics: cardMetrics(card) });
+      const summary = boundary ? '' : table.meta.comment?.trim() ?? '';
+      cards.set(id, { table, columns, external: Boolean(boundary), summary, summaryHeight: 0 });
     }
+    measureSummaries();
+    for (const card of cards.values()) card.metrics = cardMetrics(card);
     if (selected && !cards.has(selected.id)) selected = null;
     visibleEdges = model.edges.filter(edge =>
       cards.has(edge.from) && cards.has(edge.to) && (base.has(edge.from) || base.has(edge.to)),
@@ -387,6 +390,37 @@ export function createDdlReviewViewer(root, { openFile = true, title: headingTit
     refreshGraph();
     applyView();
     renderPopup();
+  }
+
+  function summaryContents(text, clampText) {
+    return [
+      element('span', { class: 'summary-caption' }, t('summary')),
+      element('span', { class: clampText ? 'summary-text summary-clamped' : 'summary-text' }, text),
+    ];
+  }
+
+  function measureSummaries() {
+    // Measure with the card's real width and font so relationship anchors follow the rendered rows.
+    const probe = element('div', { class: 'summary-measure', 'aria-hidden': 'true' });
+    const summaries = [];
+    for (const card of cards.values()) {
+      if (!card.summary) continue;
+      const contents = summaryContents(card.summary, true);
+      const section = element('div', { class: 'table-summary' }, ...contents);
+      const text = contents[1];
+      probe.append(element('div', { class: 'table-card' }, section));
+      summaries.push({ card, section, text });
+    }
+    if (!summaries.length) return;
+    stage.append(probe);
+    for (const { card, text } of summaries) {
+      card.summaryClipped = text.scrollHeight > text.clientHeight;
+    }
+    for (const { card, text } of summaries) {
+      if (expandedSummaries.has(card.table.id)) text.classList.remove('summary-clamped');
+    }
+    for (const { card, section } of summaries) card.summaryHeight = section.offsetHeight;
+    probe.remove();
   }
 
   function drawEdges() {
@@ -482,7 +516,26 @@ export function createDdlReviewViewer(root, { openFile = true, title: headingTit
       });
       const tag = element('span', { class: 'tag' }, card.external ? table.meta.subsystem || t('unassigned') : 'TABLE');
       node.append(element('header', {}, tableButton, tag, toggle));
-      if (card.samples.length) node.append(sampleBlock(t('sample'), card.samples, 'table-sample'));
+      if (card.summary) {
+        const expanded = expandedSummaries.has(id);
+        const contents = summaryContents(card.summary, card.summaryClipped && !expanded);
+        if (card.summaryClipped) {
+          const toggleSummary = button('', () => {
+            if (expanded) expandedSummaries.delete(id);
+            else expandedSummaries.add(id);
+            render();
+            cardNodes.get(id)?.querySelector('.summary-toggle')?.focus({ preventScroll: true });
+          }, {
+            class: 'table-summary summary-toggle',
+            'aria-expanded': String(expanded),
+            'aria-label': t(expanded ? 'collapseSummary' : 'expandSummary', name),
+          });
+          toggleSummary.append(...contents);
+          node.append(toggleSummary);
+        } else {
+          node.append(element('div', { class: 'table-summary' }, ...contents));
+        }
+      }
       const rows = element('div', { id: rowId });
       const renderedRows = new Map();
       for (const key of columns) {

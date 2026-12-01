@@ -58,7 +58,7 @@ test('reviews a schema and opens a local SQL file without sending it over HTTP',
   const before = await page.locator('.edge-active .edge-line').getAttribute('d');
   await page.getByRole('button', { name: 'requestsの列を折りたたむ' }).click();
   await expect(page.getByRole('button', { name: 'requestsの列を展開する' })).toBeVisible();
-  await expect(page.locator('.table-sample').filter({ hasText: '追加のタオル' })).toBeVisible();
+  await expect(page.locator('.table-summary').filter({ hasText: '宿泊予約にひも付く依頼' })).toBeVisible();
   await expect(page.locator('.edge-line')).toHaveCount(2);
   expect(await page.locator('.edge-line').evaluateAll(paths => paths.map(path => path.getAttribute('d')))).not.toContain(before);
   await page.getByRole('button', { name: 'requestsの列を展開する' }).click();
@@ -316,7 +316,7 @@ test('anchors single-column keys to rows and composite keys to table headers', a
         label TEXT,
         parent_id INTEGER REFERENCES category(id)
       );
-      COMMENT ON TABLE category IS '{"sample":["Example category", "Another category"]}';
+      COMMENT ON TABLE category IS '{"comment":"文書や備品を分類します。親カテゴリを設定すると、分類を階層で管理できます。親カテゴリが空欄の項目は最上位の分類として表示されます。","sample":["Example category", "Another category"]}';
       COMMENT ON COLUMN category.label IS '{"sample":["First", 0, false, null, {"name":"Example"}]}';
       CREATE TABLE entry (
         tenant_id INTEGER NOT NULL,
@@ -335,9 +335,21 @@ test('anchors single-column keys to rows and composite keys to table headers', a
   });
   await expect(page.locator('.table-card')).toHaveCount(3);
   const card = page.locator('.table-card').filter({ has: page.getByRole('button', { name: 'category', exact: true }) });
-  const tableSample = card.locator('.table-sample');
-  await expect(tableSample.locator('.sample-caption')).toHaveText('サンプル');
-  await expect(tableSample.locator('li')).toHaveText(['Example category']);
+  const summary = card.getByRole('button', { name: 'categoryの概要を展開する' });
+  await expect(summary.locator('.summary-caption')).toHaveText('概要');
+  await expect(summary.locator('.summary-text')).toHaveCSS('-webkit-line-clamp', '2');
+  await expect(card).not.toContainText('Example category');
+  const row = card.locator('.column[title=id]');
+  const before = (await row.boundingBox()).y;
+  await summary.click();
+  const expanded = card.getByRole('button', { name: 'categoryの概要を折りたたむ' });
+  await expect(expanded).toBeFocused();
+  await expect(expanded).toHaveAttribute('aria-expanded', 'true');
+  await expect(expanded.locator('.summary-text')).toHaveCSS('-webkit-line-clamp', 'none');
+  expect((await row.boundingBox()).y).toBeGreaterThan(before);
+  await expanded.click();
+  await expect(summary).toHaveAttribute('aria-expanded', 'false');
+  expect((await row.boundingBox()).y).toBeCloseTo(before, 0);
   await card.getByRole('button', { name: 'category', exact: true }).click();
   await expect(page.locator('.popover .sample-block li')).toHaveText(['Example category', 'Another category']);
   await page.getByRole('button', { name: '説明を閉じる' }).click();

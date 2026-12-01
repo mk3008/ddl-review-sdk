@@ -218,17 +218,31 @@
   font-size: 11px;
   color: var(--muted);
 }
-.ddl-review .table-sample { padding: 4px 9px; background: #f7faff; border-bottom: 1px solid #dfe8f6; }
-.ddl-review .sample-caption { color: var(--muted); font-size: 10px; font-weight: 650; line-height: 14px; }
-.ddl-review .sample-values { list-style: none; margin: 0; padding: 0; }
-.ddl-review .table-sample li {
-  height: 23px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.ddl-review .summary-measure { position: absolute; visibility: hidden; pointer-events: none; }
+.ddl-review .table-summary {
+  display: block;
+  width: 100%;
+  padding: 4px 9px 6px;
+  border: 0;
+  border-radius: 0;
+  border-bottom: 1px solid #dfe8f6;
+  background: #f7faff;
+  text-align: left;
   font-size: 12px;
-  line-height: 22px;
+  line-height: 17px;
 }
+.ddl-review .summary-toggle:hover { background: var(--blue-soft); }
+.ddl-review .summary-toggle:focus-visible { outline-offset: -2px; }
+.ddl-review .summary-caption, .ddl-review .sample-caption { color: var(--muted); font-size: 10px; font-weight: 650; line-height: 14px; }
+.ddl-review .summary-caption, .ddl-review .summary-text { display: block; }
+.ddl-review .summary-text { overflow-wrap: anywhere; white-space: pre-wrap; }
+.ddl-review .summary-text.summary-clamped {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.ddl-review .sample-values { list-style: none; margin: 0; padding: 0; }
 .ddl-review .relation-popover table { width: 100%; margin-top: 6px; border-collapse: collapse; font-size: 12px; }
 .ddl-review .relation-popover :is(th, td) { padding: 4px 3px; text-align: left; overflow-wrap: anywhere; }
 .ddl-review .relation-popover thead { background: var(--blue-soft); }
