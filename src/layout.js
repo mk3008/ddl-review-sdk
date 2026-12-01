@@ -58,7 +58,9 @@ export function arrange(cards, edges) {
       }
       continue;
     }
-    const depth = (loopSpace.get(edge.from) ?? 30) + 18;
+    const sourceColumn = edge.fromColumns.length === 1 ? edge.toColumns[0] : undefined;
+    const rowOffset = cards.get(edge.to).metrics.connection(sourceColumn);
+    const depth = Math.max((loopSpace.get(edge.from) ?? 30) + 18, Math.min(72, rowOffset));
     loopLanes.set(edge.id, depth);
     loopSpace.set(edge.from, depth);
   }
@@ -102,22 +104,21 @@ export function connectionPath(edge, layout, cards) {
   if (edge.from === edge.to) {
     const x = from.x + cardWidth;
     const depth = layout.loopLanes.get(edge.id);
-    const lane = (depth - 48) / 18;
-    const radius = Math.min(146, 44 + lane * 13);
+    const span = sourceY - to.y + depth;
+    const radius = Math.min(span / 2, depth, 146);
+    const centerY = to.y - depth + radius;
     const topX = x - radius;
-    const rightX = x + radius;
-    const crestY = to.y - depth;
-    const arcFactor = 0.55228475;
-    const horizontal = radius * arcFactor;
-    const vertical = Math.min(sourceY - to.y, depth) * arcFactor;
-    // Join three quarter curves with matching tangents at the rightmost point and crest.
+    const path = [`M ${x} ${sourceY}`];
+    if (2 * radius === span) {
+      path.push(`A ${radius} ${radius} 0 1 0 ${topX} ${centerY}`);
+    } else {
+      // A low source row needs a vertical tangent between the quarter turn and the upper semicircle.
+      path.push(`a ${radius} ${radius} 0 0 0 ${radius} ${-radius}`, `V ${centerY}`,
+        `A ${radius} ${radius} 0 0 0 ${topX} ${centerY}`);
+    }
+    if (radius < depth) path.push(`V ${to.y}`);
     return {
-      d: [
-        `M ${x} ${sourceY}`,
-        `C ${x + horizontal} ${sourceY} ${rightX} ${to.y + vertical} ${rightX} ${to.y}`,
-        `C ${rightX} ${to.y - vertical} ${x + horizontal} ${crestY} ${x} ${crestY}`,
-        `C ${x - horizontal} ${crestY} ${topX} ${to.y - vertical} ${topX} ${to.y}`,
-      ].join(' '),
+      d: path.join(' '),
       labels: [[x + 18, sourceY + 15], [topX - 16, to.y - 10]],
     };
   }

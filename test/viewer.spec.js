@@ -589,6 +589,27 @@ test('anchors single-column keys to rows and composite keys to table headers', a
   expect(await controls.evaluate(nodes => nodes.every(node => node.isConnected))).toBe(true);
   await controls.dispose();
 
+  // A header loop should follow three quarters of a circle before entering the card.
+  async function expectCircularHeaderLoop(relation) {
+    const error = await relation.locator('.edge-line').evaluate(path => {
+      const start = path.getPointAtLength(0);
+      const radius = path.getBBox().width / 2;
+      const centerY = start.y - radius;
+      let maxError = 0;
+      for (let degrees = 45; degrees <= 270; degrees += 45) {
+        const angle = degrees * Math.PI / 180;
+        const point = path.getPointAtLength(radius * angle);
+        const expectedX = start.x + radius * Math.sin(angle);
+        const expectedY = centerY + radius * Math.cos(angle);
+        maxError = Math.max(maxError, Math.hypot(point.x - expectedX, point.y - expectedY));
+      }
+      return maxError;
+    });
+    expect(error).toBeLessThan(0.5);
+  }
+  await expectCircularHeaderLoop(selfRelation);
+  await card.getByRole('button', { name: 'categoryの列を折りたたむ' }).click();
+  await expectCircularHeaderLoop(page.getByRole('button', { name: /^category → category · / }));
   await page.getByRole('button', { name: 'entryの列を折りたたむ' }).click();
   await expect(selfRelation.locator('.edge-line')).toHaveCount(1);
   await page.getByRole('button', { name: 'entryの列を展開する' }).click();
