@@ -12,7 +12,7 @@ Open a UTF-8 SQL file or edit the current SQL with **Show DDL** and **Apply**. T
 - Select a table, column, or relationship to show its details. Collapse columns with the control in each table header.
 - Drag a table to reposition it or drag the canvas to pan. Touchscreens support pinch to zoom.
 - The interface starts in English. The browser remembers your interface language, displayed name style, whether to show references outside the current scope, and desktop menu visibility.
-- Reopen the same DDL snapshot in the same browser to restore dragged table positions. **Reset table layout**, next to the zoom controls, restores automatic placement. The browser stores coordinates and a snapshot fingerprint. Open the SQL file again to use its saved layout.
+- Reopen the same DDL snapshot in the same browser to restore dragged table positions. Each subsystem, schema filter, and **All** view has its own layout. **Reset table layout**, next to the zoom controls, restores automatic placement for the current view. The browser stores coordinates and a snapshot fingerprint. Open the SQL file again to use its saved layout.
 
 ## DDL comments
 

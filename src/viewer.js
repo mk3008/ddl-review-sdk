@@ -222,6 +222,7 @@ export function createDdlReviewViewer(root, {
   const expandedSummaries = new Set();
   const placements = new Map();
   let placementKey;
+  let snapshotKey;
   let tableIds = [];
   const cardNodes = new Map();
   const rowNodes = new Map();
@@ -322,6 +323,31 @@ export function createDdlReviewViewer(root, {
     writeSaved(placementKey, coordinates.length ? coordinates : null);
   }
 
+  function restorePlacements({ migrate = false } = {}) {
+    clearDrag();
+    const scopeKey = diagramKey(JSON.stringify([schema.value, scope, scope === 'group' ? group.value : '']), 'scope');
+    const key = snapshotKey + ':' + scopeKey;
+    if (key === placementKey) return;
+    placementKey = key;
+    placements.clear();
+    const saved = readSaved(key);
+    const previous = migrate && saved === null ? readSaved(snapshotKey) : null;
+    const coordinates = saved ?? previous;
+    if (Array.isArray(coordinates)) {
+      for (const entry of coordinates) {
+        if (!Array.isArray(entry)) continue;
+        const [index, x, y] = entry;
+        const id = tableIds[index];
+        if (Number.isInteger(index) && id && Number.isFinite(x) && Number.isFinite(y)) placements.set(id, { x, y });
+      }
+    }
+    if (previous !== null) {
+      savePlacements();
+      writeSaved(snapshotKey, null);
+    }
+    reset.disabled = !placements.size;
+  }
+
   function resetLayout() {
     clearDrag();
     placements.clear();
@@ -356,19 +382,9 @@ export function createDdlReviewViewer(root, {
     selectedEdge = null;
     folded.clear();
     expandedSummaries.clear();
-    placements.clear();
     tableIds = [...model.tables.keys()];
-    placementKey = storagePrefix + 'layout:' + diagramKey(sql, dialect);
-    const coordinates = readSaved(placementKey);
-    if (Array.isArray(coordinates)) {
-      for (const entry of coordinates) {
-        if (!Array.isArray(entry)) continue;
-        const [index, x, y] = entry;
-        const id = tableIds[index];
-        if (Number.isInteger(index) && id && Number.isFinite(x) && Number.isFinite(y)) placements.set(id, { x, y });
-      }
-    }
-    reset.disabled = !placements.size;
+    snapshotKey = storagePrefix + 'layout:' + diagramKey(sql, dialect);
+    restorePlacements({ migrate: true });
     status.hidden = true;
     currentError = null;
     diagnosticsButton.hidden = !model.diagnostics.length;
@@ -390,6 +406,7 @@ export function createDdlReviewViewer(root, {
 
   function setScope(value) {
     scope = value;
+    restorePlacements();
     selected = null;
     render({ fitToView: true });
   }
