@@ -221,7 +221,6 @@
 .ddl-review .table-sample { padding: 4px 9px; background: #f7faff; border-bottom: 1px solid #dfe8f6; }
 .ddl-review .sample-caption { color: var(--muted); font-size: 10px; font-weight: 650; line-height: 14px; }
 .ddl-review .sample-values { list-style: none; margin: 0; padding: 0; }
-.ddl-review .sample-values li + li { border-top: 1px solid var(--line); }
 .ddl-review .table-sample li {
   height: 23px;
   overflow: hidden;
@@ -237,6 +236,7 @@
 .ddl-review .relation-popover :is(th, td) + :is(th, td) { padding-left: 12px; }
 .ddl-review .popover .sample-block { margin-top: 7px; }
 .ddl-review .popover .sample-values li { padding: 3px 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+.ddl-review .popover .sample-values li + li { margin-top: 3px; }
 .ddl-review .boundary-info { height: 25px; border-top: 1px solid var(--line); }
 .ddl-review .column {
   display: flex;

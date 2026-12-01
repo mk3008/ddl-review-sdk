@@ -337,8 +337,10 @@ test('anchors single-column keys to rows and composite keys to table headers', a
   const card = page.locator('.table-card').filter({ has: page.getByRole('button', { name: 'category', exact: true }) });
   const tableSample = card.locator('.table-sample');
   await expect(tableSample.locator('.sample-caption')).toHaveText('サンプル');
-  await expect(tableSample.locator('li')).toHaveText(['Example category', 'Another category']);
-  await expect(tableSample.locator('li').nth(1)).toHaveCSS('border-top-width', '1px');
+  await expect(tableSample.locator('li')).toHaveText(['Example category']);
+  await card.getByRole('button', { name: 'category', exact: true }).click();
+  await expect(page.locator('.popover .sample-block li')).toHaveText(['Example category', 'Another category']);
+  await page.getByRole('button', { name: '説明を閉じる' }).click();
   const graph = await page.evaluate(() => {
     const transform = document.querySelector('.graph-stage').getBoundingClientRect();
     const edges = [...document.querySelectorAll('.edges g')];
@@ -369,7 +371,8 @@ test('anchors single-column keys to rows and composite keys to table headers', a
   const popup = page.locator('.popover .sample-block');
   await expect(popup.locator('.sample-caption')).toHaveText('サンプル');
   await expect(popup.locator('li')).toHaveText(['First', '0', 'false', 'null', '{"name":"Example"}']);
-  await expect(popup.locator('li').nth(1)).toHaveCSS('border-top-width', '1px');
+  await expect(popup.locator('li').nth(1)).toHaveCSS('border-top-width', '0px');
+  await expect(popup.locator('li').nth(1)).toHaveCSS('margin-top', '3px');
   await page.getByRole('button', { name: '説明を閉じる' }).click();
 
   const composite = graph.find(edge => edge.title === 'tenant_id → tenant_id\nid → parent_id');

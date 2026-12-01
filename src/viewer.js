@@ -10,10 +10,10 @@ const edgeZone = 36;
 const edgeSpeed = 0.45;
 let instance = 0;
 const own = (object, field) => Object.hasOwn(object, field);
-function sampleValues(meta) {
+function sampleValues(meta, limit) {
   if (!own(meta, 'sample')) return [];
   const values = Array.isArray(meta.sample) ? meta.sample : [meta.sample];
-  return values.map(value => typeof value === 'string' ? value : JSON.stringify(value));
+  return values.slice(0, limit).map(value => typeof value === 'string' ? value : JSON.stringify(value));
 }
 const fold = value => value.normalize('NFKC').toLowerCase();
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
@@ -371,7 +371,7 @@ export function createDdlReviewViewer(root, { openFile = true, title: headingTit
       const table = model.tables.get(id);
       const boundary = outside.get(id);
       const columns = folded.has(id) ? [] : [...table.columns.keys()].filter(name => !boundary || boundary.has(name));
-      const samples = boundary ? [] : sampleValues(table.meta);
+      const samples = boundary ? [] : sampleValues(table.meta, 1);
       const card = { table, columns, external: Boolean(boundary), samples };
       cards.set(id, { ...card, metrics: cardMetrics(card) });
     }
