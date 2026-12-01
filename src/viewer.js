@@ -10,7 +10,11 @@ const edgeZone = 36;
 const edgeSpeed = 0.45;
 let instance = 0;
 const own = (object, field) => Object.hasOwn(object, field);
-const sample = value => typeof value === 'string' ? value : JSON.stringify(value);
+function sampleValues(meta) {
+  if (!own(meta, 'sample')) return [];
+  const values = Array.isArray(meta.sample) ? meta.sample : [meta.sample];
+  return values.map(value => typeof value === 'string' ? value : JSON.stringify(value));
+}
 const fold = value => value.normalize('NFKC').toLowerCase();
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 
@@ -36,6 +40,15 @@ function element(tag, attrs = {}, ...children) {
   for (const [name, value] of Object.entries(attrs)) node.setAttribute(name, value);
   node.append(...children);
   return node;
+}
+
+function sampleBlock(caption, values, className = 'sample-block') {
+  return element('div', { class: className },
+    element('div', { class: 'sample-caption' }, caption),
+    element('ul', { class: 'sample-values', role: 'list' }, ...values.map(value =>
+      element('li', { title: value }, value),
+    )),
+  );
 }
 
 function svg(tag, attrs = {}, value) {
@@ -356,7 +369,8 @@ export function createDdlReviewViewer(root, { openFile = true, title: headingTit
       const table = model.tables.get(id);
       const boundary = outside.get(id);
       const columns = folded.has(id) ? [] : [...table.columns.keys()].filter(name => !boundary || boundary.has(name));
-      const card = { table, columns, external: Boolean(boundary), hasSample: !boundary && own(table.meta, 'sample') };
+      const samples = boundary ? [] : sampleValues(table.meta);
+      const card = { table, columns, external: Boolean(boundary), samples };
       cards.set(id, { ...card, metrics: cardMetrics(card) });
     }
     if (selected && !cards.has(selected.id)) selected = null;
@@ -449,9 +463,7 @@ export function createDdlReviewViewer(root, { openFile = true, title: headingTit
       });
       const tag = element('span', { class: 'tag' }, card.external ? table.meta.subsystem || t('unassigned') : 'TABLE');
       node.append(element('header', {}, tableButton, tag, toggle));
-      if (card.hasSample) node.append(element('div', { class: 'table-sample', title: sample(table.meta.sample) },
-        element('b', {}, t('samplePrefix')), sample(table.meta.sample),
-      ));
+      if (card.samples.length) node.append(sampleBlock(t('sample'), card.samples, 'table-sample'));
       const rows = element('div', { id: rowId });
       const renderedRows = new Map();
       for (const key of columns) {
@@ -540,10 +552,12 @@ export function createDdlReviewViewer(root, { openFile = true, title: headingTit
       body.append(element(language === 'physical' ? 'div' : 'code', { class: 'secondary-name' }, secondary));
     }
     if (item.meta.comment) body.append(element('p', {}, item.meta.comment));
-    const info = element('dl');
-    if (own(item.meta, 'sample')) info.append(element('dt', {}, t('sample')), element('dd', {}, sample(item.meta.sample)));
-    if (column) info.append(element('dt', {}, t('dataType')), element('dd', {}, `${column.type || '—'} · ${column.nullable ? t('nullable') : 'NOT NULL'}`));
-    if (info.childElementCount) body.append(info);
+    const examples = sampleValues(item.meta);
+    if (examples.length) body.append(sampleBlock(t('sample'), examples));
+    if (column) body.append(element('dl', {},
+      element('dt', {}, t('dataType')),
+      element('dd', {}, `${column.type || '—'} · ${column.nullable ? t('nullable') : 'NOT NULL'}`),
+    ));
     const tail = svg('svg', { class: 'popover-tail', viewBox: '0 0 10 16', 'aria-hidden': 'true', focusable: 'false' });
     tail.append(svg('path', { d: 'M 10 0 L 1 8 L 10 16' }));
     card.append(body, tail);

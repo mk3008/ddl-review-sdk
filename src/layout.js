@@ -2,13 +2,15 @@ import dagre from '@dagrejs/dagre';
 
 export const cardWidth = 216;
 const headerHeight = 42;
-const sampleHeight = 27;
+const sampleCaptionHeight = 23;
+const sampleValueHeight = 23;
 const rowHeight = 31;
 const externalHeight = 25;
 const inset = 2;
 
 export function cardMetrics(card) {
-  const rowsTop = headerHeight + (card.hasSample ? sampleHeight : 0);
+  const sampleHeight = card.samples.length ? sampleCaptionHeight + card.samples.length * sampleValueHeight : 0;
+  const rowsTop = headerHeight + sampleHeight;
   const height = rowsTop + card.columns.length * rowHeight + (card.external ? externalHeight : 0) + inset;
   return {
     height,

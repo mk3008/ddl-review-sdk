@@ -295,7 +295,7 @@ test('switches UI language from the settings dropdown without changing DDL names
   await expect(page.getByRole('button', { name: 'Open file' })).toBeVisible();
   await expect(page.getByRole('combobox', { name: 'Subsystem' })).toHaveValue('予約');
   await expect(page.locator('.popover strong')).toHaveText('予約者名');
-  await expect(page.locator('.popover')).toContainText('Example value');
+  await expect(page.locator('.popover')).toContainText('Sample');
 
   await page.getByRole('button', { name: 'Physical name' }).click();
   await expect(page.locator('.popover strong')).toHaveText('guest_name');
@@ -316,6 +316,8 @@ test('anchors self references and composite foreign keys to all participating ro
         label TEXT,
         parent_id INTEGER REFERENCES category(id)
       );
+      COMMENT ON TABLE category IS '{"sample":["Example category", "Another category"]}';
+      COMMENT ON COLUMN category.label IS '{"sample":["First", 0, false, null, {"name":"Example"}]}';
       CREATE TABLE entry (
         tenant_id INTEGER NOT NULL,
         id INTEGER NOT NULL,
@@ -332,6 +334,11 @@ test('anchors self references and composite foreign keys to all participating ro
     `),
   });
   await expect(page.locator('.table-card')).toHaveCount(3);
+  const card = page.locator('.table-card').filter({ has: page.getByRole('button', { name: 'category', exact: true }) });
+  const tableSample = card.locator('.table-sample');
+  await expect(tableSample.locator('.sample-caption')).toHaveText('サンプル');
+  await expect(tableSample.locator('li')).toHaveText(['Example category', 'Another category']);
+  await expect(tableSample.locator('li').nth(1)).toHaveCSS('border-top-width', '1px');
   const graph = await page.evaluate(() => {
     const transform = document.querySelector('.graph-stage').getBoundingClientRect();
     const edges = [...document.querySelectorAll('.edges g')];
@@ -355,6 +362,13 @@ test('anchors self references and composite foreign keys to all participating ro
   expect(single.paths).toHaveLength(1);
   expect(single.paths[0].start).toBeCloseTo(single.rows.id, 0);
   expect(single.paths[0].end).toBeCloseTo(single.rows.parent_id, 0);
+
+  await card.locator('.column[title=label]').click();
+  const popup = page.locator('.popover .sample-block');
+  await expect(popup.locator('.sample-caption')).toHaveText('サンプル');
+  await expect(popup.locator('li')).toHaveText(['First', '0', 'false', 'null', '{"name":"Example"}']);
+  await expect(popup.locator('li').nth(1)).toHaveCSS('border-top-width', '1px');
+  await page.getByRole('button', { name: '説明を閉じる' }).click();
 
   const composite = graph.find(edge => edge.title === 'tenant_id → tenant_id\nid → parent_id');
   expect(composite.paths).toHaveLength(5);

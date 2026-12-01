@@ -205,7 +205,7 @@
 }
 .ddl-review .tag.pk { color: #794c04; background: #fff1d5; }
 .ddl-review .badges { display: inline-flex; gap: 3px; }
-.ddl-review .table-sample, .ddl-review .boundary-info {
+.ddl-review .boundary-info {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -213,7 +213,20 @@
   font-size: 11px;
   color: var(--muted);
 }
-.ddl-review .table-sample { height: 27px; background: #f7faff; border-bottom: 1px solid #dfe8f6; }
+.ddl-review .table-sample { padding: 4px 9px; background: #f7faff; border-bottom: 1px solid #dfe8f6; }
+.ddl-review .sample-caption { color: var(--muted); font-size: 10px; font-weight: 650; line-height: 14px; }
+.ddl-review .sample-values { list-style: none; margin: 0; padding: 0; }
+.ddl-review .sample-values li + li { border-top: 1px solid var(--line); }
+.ddl-review .table-sample li {
+  height: 23px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  line-height: 22px;
+}
+.ddl-review .popover .sample-block { margin-top: 7px; }
+.ddl-review .popover .sample-values li { padding: 3px 0; overflow-wrap: anywhere; white-space: pre-wrap; }
 .ddl-review .boundary-info { height: 25px; border-top: 1px solid var(--line); }
 .ddl-review .column {
   display: flex;
