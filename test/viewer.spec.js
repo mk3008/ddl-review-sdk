@@ -40,9 +40,14 @@ test('reviews a schema and opens a local SQL file without sending it over HTTP',
   await expect(page.locator('.table-entry')).toHaveText('requests');
   await page.getByRole('searchbox').fill('service.requests');
   await expect(page.locator('.table-entry')).toHaveCount(1);
+  await page.locator('.table-card .table-title').filter({ hasText: 'requests' }).click();
+  await expect(page.locator('.popover strong')).toHaveText('requests');
+  await expect(page.locator('.column.highlighted')).toHaveCount(0);
+  await page.getByRole('button', { name: '説明を閉じる' }).click();
   await page.locator('.table-card .column').filter({ hasText: 'reservation_id' }).click();
   await expect(page.locator('.popover')).toContainText('この依頼を受けた元の宿泊予約。');
   await expect(page.locator('.popover strong')).toHaveText('reservation_id');
+  await expect(page.locator('.column.highlighted .column-label')).toHaveText(['reservation_id', 'id']);
   await expect(page.locator('.popover .secondary-name')).toHaveText('宿泊予約ID');
   await expect(page.locator('.edge-active .edge-label')).toHaveText(['1', '0..N']);
   const [bubble, target] = await Promise.all([
@@ -412,6 +417,7 @@ test('anchors single-column keys to rows and composite keys to table headers', a
   });
   await page.mouse.click(...nearLine);
   await expect(relation).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.column.highlighted')).toHaveCount(0);
   await expect(relation).toBeFocused();
   await expect(relation).toHaveCSS('outline-style', 'none');
   await expect(relation.locator('.edge-line')).toHaveCSS('stroke-width', '2.7px');

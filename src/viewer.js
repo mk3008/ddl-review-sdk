@@ -502,11 +502,13 @@ export function createDdlReviewViewer(root, { openFile = true, title: headingTit
     physical.setAttribute('aria-pressed', language === 'physical');
     if (!model) return;
     const related = new Map();
-    for (const edge of visibleEdges.filter(isActive)) {
-      for (const [id, columns] of [[edge.from, edge.fromColumns], [edge.to, edge.toColumns]]) {
-        const existing = related.get(id) ?? new Set();
-        for (const col of columns) existing.add(col);
-        related.set(id, existing);
+    if (selected?.column !== undefined) {
+      for (const edge of visibleEdges.filter(isActive)) {
+        for (const [id, columns] of [[edge.from, edge.fromColumns], [edge.to, edge.toColumns]]) {
+          const existing = related.get(id) ?? new Set();
+          for (const col of columns) existing.add(col);
+          related.set(id, existing);
+        }
       }
     }
     cardNodes.clear();
