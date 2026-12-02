@@ -62,6 +62,31 @@ function svg(tag, attrs = {}, value) {
   return node;
 }
 
+const cardinalities = {
+  '1': 'exactlyOne',
+  '0..1': 'zeroOrOne',
+  '0..N': 'zeroOrMore',
+  '?': 'unknownCardinality',
+};
+
+// The card boundary is at x=0. Both the marker and its legend use this geometry.
+function cardinalityGlyph(value, stroke, background) {
+  const group = svg('g', {
+    stroke, fill: 'none', 'stroke-width': 1.7, 'stroke-linecap': 'round', 'stroke-linejoin': 'round',
+  });
+  if (value === '?') {
+    group.append(svg('rect', { x: -17, y: -7, width: 12, height: 14, stroke: 'none', fill: background }),
+      svg('path', { d: 'M -14 -3 Q -14 -6 -11 -6 Q -7 -6 -8 -2 Q -8 -1 -10 0 Q -11 1 -11 2 M -11 5 v .1' }));
+    return group;
+  }
+  const maximum = value === '0..N' ? 'M -1 -6 L -10 0 L -1 6 M -10 0 H 0' : 'M -5 -6 V 6';
+  group.append(svg('path', { d: maximum }));
+  group.append(value === '1'
+    ? svg('path', { d: 'M -13 -6 V 6' })
+    : svg('circle', { cx: -16, cy: 0, r: 3.8, fill: background }));
+  return group;
+}
+
 function button(label, action, attrs = {}) {
   const control = element('button', { type: 'button', ...attrs }, label);
   control.addEventListener('click', action);
@@ -182,6 +207,10 @@ export function createDdlReviewViewer(root, {
   const external = element('input', { type: 'checkbox', checked: '' });
   external.checked = saved?.external !== false;
   const externalSetting = element('label', { class: 'external-setting' }, external, text('span', 'outside'));
+  const captions = element('input', { type: 'checkbox' });
+  captions.checked = saved?.captions === true;
+  shell.classList.toggle('show-edge-captions', captions.checked);
+  const captionSetting = element('label', { class: 'external-setting' }, captions, text('span', 'cardinalityCaptions'));
   const localeSelect = element('select', { id: prefix + '-locale' },
     element('option', { value: 'ja', lang: 'ja' }, '日本語'),
     element('option', { value: 'en', lang: 'en' }, 'English'),
@@ -195,7 +224,7 @@ export function createDdlReviewViewer(root, {
       ),
       text('span', 'displayedNames', { class: 'filter-label' }),
       label(element('div', { class: 'seg' }, local, physical), 'displayedNames'),
-      externalSetting,
+      externalSetting, captionSetting,
     ),
   );
   const zoomValue = label(element('span', { class: 'muted' }), 'zoom');
@@ -207,7 +236,12 @@ export function createDdlReviewViewer(root, {
     iconAction(icons.maximize, 'fit', () => fit()),
     reset,
   );
-  const legend = text('div', 'legend', { class: 'legend' });
+  const legend = element('div', { class: 'legend' }, ...Object.entries(cardinalities).map(([value, key]) => {
+    const symbol = svg('svg', { viewBox: '-26 -8 27 16', width: 27, height: 16, 'aria-hidden': 'true' });
+    symbol.append(svg('path', { d: 'M -26 0 H 0', stroke: 'currentColor' }),
+      cardinalityGlyph(value, 'currentColor', 'white'));
+    return element('span', { class: 'legend-item' }, symbol, text('span', key));
+  }));
   const dialog = element('dialog', { class: 'source-dialog', 'aria-labelledby': prefix + '-dialog-title' });
   const dialogTitle = element('h2', { id: prefix + '-dialog-title' });
   const dialogBody = element('div', { class: 'dialog-body' });
@@ -339,7 +373,7 @@ export function createDdlReviewViewer(root, {
 
   function saveSettings() {
     writeSaved(settingsKey, {
-      locale, language, external: external.checked, desktopMenuOpen,
+      locale, language, external: external.checked, captions: captions.checked, desktopMenuOpen,
       subsystemListOpen: !group.hidden, tableListOpen: !tablePanel.hidden,
     });
   }
@@ -562,11 +596,8 @@ export function createDdlReviewViewer(root, {
     notifySelection();
   }
 
-  function summaryContents(text, clampText) {
-    return [
-      element('span', { class: 'summary-caption' }, t('summary')),
-      element('span', { class: clampText ? 'summary-text summary-clamped' : 'summary-text' }, text),
-    ];
+  function summaryText(text, clampText) {
+    return element('span', { class: clampText ? 'summary-text summary-clamped' : 'summary-text' }, text);
   }
 
   function measureSummaries() {
@@ -575,9 +606,8 @@ export function createDdlReviewViewer(root, {
     const summaries = [];
     for (const card of cards.values()) {
       if (!card.summary) continue;
-      const contents = summaryContents(card.summary, true);
-      const section = element('div', { class: 'table-summary' }, ...contents);
-      const text = contents[1];
+      const text = summaryText(card.summary, true);
+      const section = element('div', { class: 'table-summary' }, text);
       probe.append(element('div', { class: 'table-card' }, section));
       summaries.push({ card, section, text });
     }
@@ -608,12 +638,12 @@ export function createDdlReviewViewer(root, {
   function drawEdges() {
     const canvas = svg('svg', { class: 'edges', width: layout.width, height: layout.height });
     const defs = svg('defs');
-    for (const [suffix, color] of [['normal', '#7187aa'], ['active', 'var(--blue-emphasis)']]) {
+    for (const [value, key] of Object.entries(cardinalities)) {
       const marker = svg('marker', {
-        id: `${prefix}-${suffix}`, viewBox: '0 0 8 8', refX: 8, refY: 4,
-        markerWidth: 7, markerHeight: 7, orient: 'auto',
+        id: `${prefix}-${key}`, 'data-multiplicity': value, viewBox: '-22 -8 23 16', refX: 0, refY: 0,
+        markerWidth: 23, markerHeight: 16, markerUnits: 'userSpaceOnUse', orient: 'auto-start-reverse',
       });
-      marker.append(svg('path', { d: 'M 0 0 L 8 4 L 0 8 Z', fill: color }));
+      marker.append(cardinalityGlyph(value, 'context-stroke', 'var(--panel)'));
       defs.append(marker);
     }
     canvas.append(defs);
@@ -629,6 +659,8 @@ export function createDdlReviewViewer(root, {
         ...(hasDeclaredGroups ? { 'data-subsystem-edge': edgeMembership(edge) } : {}),
         'data-edge': edge.id, role: 'button', tabindex: '0',
         'aria-label': `${from} → ${to} · ${pairs.join(', ')}`,
+        'aria-description': t('relationshipCardinality', from, t(cardinalities[edge.toMultiplicity]),
+          to, t(cardinalities[edge.fromMultiplicity])),
         'aria-pressed': String(edge.id === selectedEdge),
       });
       edgeGroup.addEventListener('click', () => selectEdge(edge.id));
@@ -640,7 +672,8 @@ export function createDdlReviewViewer(root, {
       edgeGroup.append(
         svg('path', {
           class: dashed ? 'edge-line dashed' : 'edge-line',
-          'marker-end': `url(#${prefix}-${active ? 'active' : 'normal'})`,
+          'marker-start': `url(#${prefix}-${cardinalities[edge.toMultiplicity]})`,
+          'marker-end': `url(#${prefix}-${cardinalities[edge.fromMultiplicity]})`,
         }),
         svg('path', { class: 'edge-hit', 'aria-hidden': 'true' }),
         svg('text', { class: 'edge-label' }, edge.toMultiplicity),
@@ -709,7 +742,7 @@ export function createDdlReviewViewer(root, {
       node.append(element('header', {}, tableButton, tag, toggle));
       if (card.summary) {
         const expanded = expandedSummaries.has(id);
-        const contents = summaryContents(card.summary, card.summaryClipped && !expanded);
+        const text = summaryText(card.summary, card.summaryClipped && !expanded);
         if (card.summaryClipped) {
           const toggleSummary = button('', () => {
             if (expanded) expandedSummaries.delete(id);
@@ -721,10 +754,10 @@ export function createDdlReviewViewer(root, {
             'aria-expanded': String(expanded),
             'aria-label': t(expanded ? 'collapseSummary' : 'expandSummary', name),
           });
-          toggleSummary.append(...contents);
+          toggleSummary.append(text);
           node.append(toggleSummary);
         } else {
-          node.append(element('div', { class: 'table-summary' }, ...contents));
+          node.append(element('div', { class: 'table-summary' }, text));
         }
       }
       const rows = element('div', { id: rowId });
@@ -787,10 +820,7 @@ export function createDdlReviewViewer(root, {
       const group = edgeNodes.get(edge.id);
       const active = isActive(edge);
       const style = edgeClass(active);
-      if (group.getAttribute('class') !== style) {
-        group.setAttribute('class', style);
-        group.firstElementChild.setAttribute('marker-end', `url(#${prefix}-${active ? 'active' : 'normal'})`);
-      }
+      if (group.getAttribute('class') !== style) group.setAttribute('class', style);
       const pressed = String(selectedEdge === edge.id);
       if (group.getAttribute('aria-pressed') !== pressed) group.setAttribute('aria-pressed', pressed);
       if (group.nextElementSibling !== next) group.parentNode.insertBefore(group, next);
@@ -1272,6 +1302,10 @@ export function createDdlReviewViewer(root, {
   external.addEventListener('change', () => {
     saveSettings();
     render();
+  });
+  captions.addEventListener('change', () => {
+    shell.classList.toggle('show-edge-captions', captions.checked);
+    saveSettings();
   });
   shell.addEventListener('keydown', event => {
     if (event.key !== 'Escape' || dialog.open) return;

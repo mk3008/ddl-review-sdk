@@ -167,6 +167,7 @@
 .ddl-review .edge-active .edge-line,
 .ddl-review .edges [data-edge]:focus-visible .edge-line { stroke: var(--blue-emphasis); stroke-width: 2.7px; }
 .ddl-review .edge-line.dashed { stroke-dasharray: 6 4; }
+.ddl-review:not(.show-edge-captions) .edge-label { display: none; }
 .ddl-review .edge-label {
   font-size: 12px;
   font-weight: 700;
@@ -255,9 +256,8 @@
 }
 .ddl-review .summary-toggle:hover { background: var(--blue-soft); }
 .ddl-review .summary-toggle:focus-visible { outline-offset: -2px; }
-.ddl-review .summary-caption, .ddl-review .sample-caption { color: var(--muted); font-size: 10px; font-weight: 650; line-height: 14px; }
-.ddl-review .summary-caption, .ddl-review .summary-text { display: block; }
-.ddl-review .summary-text { overflow-wrap: anywhere; white-space: pre-wrap; }
+.ddl-review .sample-caption { color: var(--muted); font-size: 10px; font-weight: 650; line-height: 14px; }
+.ddl-review .summary-text { display: block; overflow-wrap: anywhere; white-space: pre-wrap; }
 .ddl-review .summary-text.summary-clamped {
   display: -webkit-box;
   -webkit-box-orient: vertical;
@@ -303,7 +303,8 @@
 .ddl-review .zoom-bar { left: 13px; }
 .ddl-review .zoom-bar button { border: 0; font-size: 12px; }
 .ddl-review .zoom-bar .muted { width: 36px; text-align: center; }
-.ddl-review .legend { right: 13px; padding: 6px 8px; font-size: 11px; color: var(--muted); pointer-events: none; }
+.ddl-review .legend { right: 13px; flex-wrap: wrap; max-width: calc(100% - 205px); gap: 3px 10px; padding: 5px 8px; font-size: 11px; color: var(--muted); pointer-events: none; }
+.ddl-review .legend-item { display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; }
 .ddl-review .popup-layer { position: absolute; inset: 0; pointer-events: none; z-index: 2; }
 .ddl-review .popover {
   position: absolute;
@@ -467,7 +468,6 @@
 .ddl-review [data-subsystem-edge="crossing"] { --subsystem-line: var(--subsystem-crossing); --subsystem-weight: 2px; }
 .ddl-review [data-subsystem-edge="crossing"] .edge-line { stroke-dasharray: 6 4; }
 .ddl-review [data-subsystem-edge="context"]:not(.edge-active, .edge-muted, :focus-visible) { opacity: .5; }
-.ddl-review .edges:has([data-subsystem-edge]) marker path { fill: context-stroke; }
 @media (pointer: coarse) {
   .ddl-review .list-toggle { min-height: 36px; }
   .ddl-review .subsystem-row { min-height: 36px; }

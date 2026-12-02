@@ -33,7 +33,7 @@ COMMENT ON COLUMN booking.rooms.id IS
 
 The viewer reads `CREATE TABLE` column and table constraints, `ALTER TABLE … ADD CONSTRAINT`, `COMMENT ON TABLE/COLUMN`, and unconditional unique indexes over ordinary columns. It uses `public` for unqualified tables. Supply a snapshot of the applied schema. The viewer skips views and triggers and reports unsupported `ALTER TABLE` actions in Diagnostics.
 
-Foreign-key nullability and uniqueness determine cardinality. Composite foreign keys appear as one relationship per constraint.
+Foreign-key nullability and uniqueness determine cardinality. Each end of a relationship uses crow’s foot notation. To also show numeric labels such as `0..1` and `0..N`, turn on **Cardinality captions** in Settings. This preference is off by default and is saved in the browser. Composite foreign keys appear as one relationship per constraint.
 
 ## Embed the viewer
 

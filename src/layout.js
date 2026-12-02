@@ -47,6 +47,7 @@ export function arrange(cards, edges) {
   }).setDefaultEdgeLabel(() => ({}));
   const loopLanes = new Map();
   const loopSpace = new Map();
+  const selfGroups = new Map();
   const compositeGroups = new Map();
   for (const edge of edges) {
     if (edge.from !== edge.to) {
@@ -60,9 +61,26 @@ export function arrange(cards, edges) {
     }
     const sourceColumn = edge.fromColumns.length === 1 ? edge.toColumns[0] : undefined;
     const rowOffset = cards.get(edge.to).metrics.connection(sourceColumn);
-    const depth = Math.max((loopSpace.get(edge.from) ?? 30) + 18, Math.min(72, rowOffset));
-    loopLanes.set(edge.id, depth);
-    loopSpace.set(edge.from, depth);
+    const group = selfGroups.get(edge.from) ?? [];
+    group.push({ id: edge.id, rowOffset });
+    selfGroups.set(edge.from, group);
+  }
+  for (const [id, group] of selfGroups) {
+    group.sort((a, b) => a.rowOffset - b.rowOffset || a.id.localeCompare(b.id));
+    // Keep a low key row attached to its own port without making the loop as wide as a tall card.
+    const bottom = Math.min(120, group.at(-1).rowOffset);
+    const innerRadius = (Math.max(48, bottom) + bottom) / 2;
+    const spacing = Math.min(18, (cardWidth - 24 - innerRadius) / Math.max(1, group.length - 1));
+    let space = 0;
+    for (const [index, { id: edgeId, rowOffset }] of group.entries()) {
+      const topPortInset = innerRadius + index * spacing;
+      const lead = rowOffset > topPortInset ? 40 : 0;
+      const radius = topPortInset + lead;
+      const arcBottom = Math.min(rowOffset, topPortInset);
+      loopLanes.set(edgeId, { radius, arcBottom, lead });
+      space = Math.max(space, radius + lead, 2 * radius - arcBottom);
+    }
+    loopSpace.set(id, space);
   }
   // Reserve room above the cards for the curves and their cardinality labels.
   for (const card of cards.values()) {
@@ -73,7 +91,12 @@ export function arrange(cards, edges) {
     if (edge.from !== edge.to) graph.setEdge(edge.to, edge.from, {}, edge.id);
   }
   // Dagre orders cards and routes long or cyclic dependencies within the dependency ranks.
-  if (cards.size < 24 || !placeDependencyLayers(graph, loopSpace)) dagre.layout(graph);
+  if (cards.size < 24 || !placeDependencyLayers(graph, loopSpace)) {
+    for (const { radius, lead } of loopLanes.values()) {
+      graph.graph().ranksep = Math.max(graph.graph().ranksep, radius + lead + 16);
+    }
+    dagre.layout(graph);
+  }
   const nodes = new Map(graph.nodes().map(id => {
     const { x, y, width, height } = graph.node(id);
     return [id, { x: x - width / 2, y: y - height / 2 + selfLoopHeadroom(loopSpace, id) }];
@@ -103,20 +126,19 @@ export function connectionPath(edge, layout, cards) {
   const targetY = to.y + cards.get(edge.from).metrics.connection(targetColumn) + portOffset;
   if (edge.from === edge.to) {
     const x = from.x + cardWidth;
-    const depth = layout.loopLanes.get(edge.id);
-    const span = sourceY - to.y + depth;
-    const radius = Math.min(span / 2, depth, 146);
-    const centerY = to.y - depth + radius;
-    const topX = x - radius;
+    const { radius, arcBottom, lead } = layout.loopLanes.get(edge.id);
+    const arcX = x + lead;
+    const arcY = to.y + arcBottom;
+    const topX = arcX - radius;
+    const centerY = arcY - radius;
     const path = [`M ${x} ${sourceY}`];
-    if (2 * radius === span) {
-      path.push(`A ${radius} ${radius} 0 1 0 ${topX} ${centerY}`);
-    } else {
-      // A low source row needs a vertical tangent between the quarter turn and the upper semicircle.
-      path.push(`a ${radius} ${radius} 0 0 0 ${radius} ${-radius}`, `V ${centerY}`,
-        `A ${radius} ${radius} 0 0 0 ${topX} ${centerY}`);
+    if (lead) {
+      // The initial straight keeps the endpoint glyph aligned with the source row.
+      path.push(`H ${x + 20}`, `C ${x + 30} ${sourceY} ${arcX - 10} ${arcY} ${arcX} ${arcY}`);
     }
-    if (radius < depth) path.push(`V ${to.y}`);
+    // From the bottom to the leftmost point via the right and top quadrants (270 degrees).
+    path.push(`A ${radius} ${radius} 0 1 0 ${topX} ${centerY}`);
+    if (centerY < to.y) path.push(`V ${to.y}`);
     return {
       d: path.join(' '),
       labels: [[x + 18, sourceY + 15], [topX - 16, to.y - 10]],

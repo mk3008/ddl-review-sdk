@@ -65,7 +65,7 @@ test('reviews a schema and opens a local SQL file without sending it over HTTP',
   await expect(page.locator('.popover strong')).toHaveText('reservation_id');
   await expect(page.locator('.column.highlighted .column-label')).toHaveText(['reservation_id']);
   await expect(page.locator('.popover .secondary-name')).toHaveText('宿泊予約ID');
-  await expect(page.locator('.edge-active .edge-label')).toHaveText(['1', '0..N']);
+  await expect(page.locator('.edge-active .edge-label:visible')).toHaveCount(0);
   const [bubble, target] = await Promise.all([
     page.locator('.popover').boundingBox(),
     page.locator('.table-card.boundary').boundingBox(),
@@ -425,8 +425,11 @@ test('lays out coarse tables first and drags cards and the canvas independently'
 test('moves the selected relationship with its table and leaves other relationships intact', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'すべて', exact: true }).click();
+  await page.locator('.viewer-settings summary').click();
+  await page.getByRole('checkbox', { name: '多重度のキャプション', exact: true }).check();
   const edge = page.getByRole('button', { name: / · id → room_id$/ });
   await edge.press('Enter');
+  await expect(edge.locator('.edge-label:visible')).toHaveText(['1', '0..N']);
   const diagram = await page.evaluateHandle(() => {
     const selected = document.querySelector('.edge-active');
     const unrelated = [...document.querySelectorAll('.edge')];
@@ -530,6 +533,82 @@ test('switches UI language from the settings dropdown without changing DDL names
   await expect(page.locator('.popover strong')).toHaveText('guest_name');
 });
 
+test('draws cardinalities at both ends and toggles their numeric captions on mobile', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 364 });
+  await page.goto('/');
+  await page.locator('input[type=file]').setInputFiles({
+    name: 'cardinalities.sql', mimeType: 'application/sql',
+    buffer: Buffer.from(`
+      CREATE TABLE parent (id INTEGER PRIMARY KEY);
+      CREATE TABLE detail (parent_id INTEGER NOT NULL REFERENCES parent(id));
+      CREATE TABLE profile (parent_id INTEGER UNIQUE REFERENCES parent(id));
+      CREATE TABLE example (parent_id INTEGER REFERENCES parent(id));
+      CREATE UNIQUE INDEX example_key ON example ((parent_id + 1));
+    `),
+  });
+  const relations = page.locator('.edges [data-edge]');
+  await expect(relations).toHaveCount(3);
+  const expected = [
+    ['parent → detail · id → parent_id', '1', '0..N'],
+    ['parent → profile · id → parent_id', '0..1', '0..1'],
+    ['parent → example · id → parent_id', '0..1', '?'],
+  ];
+  const endpoints = () => relations.evaluateAll(edges => edges.map(edge => {
+    const line = edge.querySelector('.edge-line');
+    const symbols = ['marker-start', 'marker-end'].map(attribute => {
+      const match = line.getAttribute(attribute)?.match(/^url\(#(.+)\)$/);
+      return match && document.getElementById(match[1])?.dataset.multiplicity;
+    });
+    return [edge.getAttribute('aria-label'), ...symbols];
+  }));
+  expect(await endpoints()).toEqual(expected);
+  const marker = multiplicity => page.locator(`.edges marker[data-multiplicity="${multiplicity}"]`);
+  const barCount = glyph => glyph.locator('path').evaluateAll(paths => paths.filter(path => {
+    const box = path.getBBox();
+    return box.width === 0 && box.height > 0;
+  }).length);
+  expect(await barCount(marker('1'))).toBe(2);
+  expect(await barCount(marker('0..1'))).toBe(1);
+  await expect(marker('0..1').locator('circle')).toHaveCount(1);
+  await expect(marker('0..N').locator('circle')).toHaveCount(1);
+  // A vertical slice near the card must cross the upper, middle and lower prongs.
+  const prongs = await marker('0..N').locator('path').evaluate(path => {
+    const { x, y, width, height } = path.getBBox();
+    let strokes = 0;
+    let inside = false;
+    for (let i = -5; i <= 105; i++) {
+      const sample = new DOMPoint(x + 0.8 * width, y + height * i / 100);
+      const hit = path.isPointInStroke(sample);
+      if (hit && !inside) strokes++;
+      inside = hit;
+    }
+    return strokes;
+  });
+  expect(prongs).toBe(3);
+  const uncertain = page.getByRole('button', { name: expected[2][0], exact: true });
+  await expect(uncertain).toHaveAccessibleDescription(/parent.*0件または1件.*example.*判定不能/);
+  await expect(relations.locator('.edge-label:visible')).toHaveCount(0);
+
+  await page.locator('.page-header .menu-toggle').click();
+  const menu = page.getByRole('dialog', { name: 'テーブル一覧' });
+  await menu.locator('.viewer-settings summary').click();
+  const captions = menu.getByRole('checkbox', { name: '多重度のキャプション', exact: true });
+  await expect(captions).not.toBeChecked();
+  await captions.check();
+  await menu.getByRole('button', { name: 'テーブルメニューを閉じる' }).click();
+  for (const [name, start, end] of expected) {
+    const edge = page.getByRole('button', { name, exact: true });
+    await expect(edge.locator('.edge-label:visible')).toHaveText([start, end]);
+  }
+  expect(await endpoints()).toEqual(expected);
+
+  await page.locator('.page-header .menu-toggle').click();
+  await captions.uncheck();
+  await menu.getByRole('button', { name: 'テーブルメニューを閉じる' }).click();
+  await expect(relations.locator('.edge-label:visible')).toHaveCount(0);
+  expect(await endpoints()).toEqual(expected);
+});
+
 test('anchors single-column keys to rows and composite keys to table headers', async ({ page }) => {
   await page.goto('/');
   await page.locator('input[type=file]').setInputFiles({
@@ -560,7 +639,9 @@ test('anchors single-column keys to rows and composite keys to table headers', a
   await expect(page.locator('.table-card')).toHaveCount(3);
   const card = page.locator('.table-card').filter({ has: page.getByRole('button', { name: 'category', exact: true }) });
   const summary = card.getByRole('button', { name: 'categoryの概要を展開する' });
-  await expect(summary.locator('.summary-caption')).toHaveText('概要');
+  const summaryText = '文書や備品を分類します。親カテゴリを設定すると、分類を階層で管理できます。親カテゴリが空欄の項目は最上位の分類として表示されます。';
+  await expect(summary).toHaveText(summaryText);
+  await expect(summary.locator('.summary-text')).toBeVisible();
   await expect(summary.locator('.summary-text')).toHaveCSS('-webkit-line-clamp', '2');
   await expect(card).not.toContainText('Example category');
   const row = card.locator('.column[title=id]');
@@ -568,18 +649,20 @@ test('anchors single-column keys to rows and composite keys to table headers', a
   await summary.click();
   const expanded = card.getByRole('button', { name: 'categoryの概要を折りたたむ' });
   await expect(expanded).toBeFocused();
+  await expect(expanded).toHaveText(summaryText);
   await expect(expanded).toHaveAttribute('aria-expanded', 'true');
   await expect(expanded.locator('.summary-text')).toHaveCSS('-webkit-line-clamp', 'none');
   expect((await row.boundingBox()).y).toBeGreaterThan(before);
   await expanded.click();
   await expect(summary).toHaveAttribute('aria-expanded', 'false');
+  await expect(summary.locator('.summary-text')).toBeVisible();
   expect((await row.boundingBox()).y).toBeCloseTo(before, 0);
   await card.getByRole('button', { name: 'category', exact: true }).click();
   await expect(page.locator('.popover .sample-block li')).toHaveText(['Example category', 'Another category']);
   await page.getByRole('button', { name: '説明を閉じる' }).click();
   const graph = await page.evaluate(() => {
     const transform = document.querySelector('.graph-stage').getBoundingClientRect();
-    const edges = [...document.querySelectorAll('.edges g')];
+    const edges = [...document.querySelectorAll('.edges [data-edge]')];
     return edges.map(edge => {
       const title = edge.getAttribute('aria-label').split(' · ')[1].replaceAll(', ', '\n');
       const table = title.startsWith('id ') ? 'category' : 'entry';
@@ -600,11 +683,10 @@ test('anchors single-column keys to rows and composite keys to table headers', a
         endX: path.getPointAtLength(path.getTotalLength()).x,
         beforeEnd: path.getPointAtLength(path.getTotalLength() - 5).y,
         crest: path.getBBox().y,
-        arrow: path.hasAttribute('marker-end'),
       }));
       const header = card.querySelector('header').getBoundingClientRect();
       const headerY = (header.top + header.height / 2 - transform.top) / (card.getBoundingClientRect().width / card.offsetWidth);
-      return { title, rows, top, left, right, headerY, paths, labels: edge.querySelectorAll('.edge-label').length };
+      return { title, rows, top, left, right, headerY, paths };
     });
   });
   const single = graph.find(edge => edge.title === 'id → parent_id');
@@ -634,8 +716,6 @@ test('anchors single-column keys to rows and composite keys to table headers', a
   expect(composite.paths).toHaveLength(1);
   expect(composite.paths[0].start).toBeCloseTo(composite.headerY - 1, 0);
   expect(composite.paths[0].end).toBeCloseTo(composite.top, 0);
-  expect(composite.paths[0].arrow).toBe(true);
-  expect(composite.labels).toBe(2);
 
   const crossTable = graph.find(edge => edge.title === 'tenant_id → entry_tenant\nid → entry_id');
   expect(crossTable.paths).toHaveLength(1);
@@ -688,31 +768,37 @@ test('anchors single-column keys to rows and composite keys to table headers', a
   expect(await controls.evaluate(nodes => nodes.every(node => node.isConnected))).toBe(true);
   await controls.dispose();
 
-  // A header loop should follow three quarters of a circle before entering the card.
-  async function expectCircularHeaderLoop(relation) {
+  // Sample the rendered curve backwards from its top-entry tangent, including loops with a long source lead.
+  async function expectThreeQuarterCircle(relation) {
     const error = await relation.locator('.edge-line').evaluate(path => {
-      const start = path.getPointAtLength(0);
-      const radius = path.getBBox().width / 2;
-      const centerY = start.y - radius;
+      const length = path.getTotalLength();
+      const end = path.getPointAtLength(length);
+      const box = path.getBBox();
+      const radius = (box.x + box.width - end.x) / 2;
+      const centerX = end.x + radius;
+      const centerY = box.y + radius;
+      const arcEnd = length - (end.y - centerY);
       let maxError = 0;
-      for (let degrees = 45; degrees <= 270; degrees += 45) {
+      for (let degrees = 0; degrees <= 270; degrees += 30) {
         const angle = degrees * Math.PI / 180;
-        const point = path.getPointAtLength(radius * angle);
-        const expectedX = start.x + radius * Math.sin(angle);
-        const expectedY = centerY + radius * Math.cos(angle);
+        const point = path.getPointAtLength(arcEnd - radius * angle);
+        const expectedX = centerX - radius * Math.cos(angle);
+        const expectedY = centerY - radius * Math.sin(angle);
         maxError = Math.max(maxError, Math.hypot(point.x - expectedX, point.y - expectedY));
       }
       return maxError;
     });
     expect(error).toBeLessThan(0.5);
   }
-  await expectCircularHeaderLoop(selfRelation);
+  const categoryRelation = page.getByRole('button', { name: /^category → category · / });
+  await expectThreeQuarterCircle(categoryRelation);
+  await expectThreeQuarterCircle(selfRelation);
   await card.getByRole('button', { name: 'categoryの列を折りたたむ' }).click();
-  await expectCircularHeaderLoop(page.getByRole('button', { name: /^category → category · / }));
+  await expectThreeQuarterCircle(categoryRelation);
   await page.getByRole('button', { name: 'entryの列を折りたたむ' }).click();
-  await expect(selfRelation.locator('.edge-line')).toHaveCount(1);
+  await expectThreeQuarterCircle(selfRelation);
   await page.getByRole('button', { name: 'entryの列を展開する' }).click();
-  await expect(selfRelation.locator('.edge-line')).toHaveCount(1);
+  await expectThreeQuarterCircle(selfRelation);
 });
 
 test('filters the table list and diagram by schema alongside subsystem and name', async ({ page }) => {
@@ -776,6 +862,11 @@ base('defaults to English and restores settings and dragged tables in a reopened
   await expect(language).toHaveValue('en');
   await page.getByRole('button', { name: 'Physical name', exact: true }).click();
   await page.getByRole('checkbox', { name: 'References outside scope' }).uncheck();
+  const captions = page.getByRole('checkbox', { name: 'Cardinality captions', exact: true });
+  await expect(captions).not.toBeChecked();
+  await expect(page.locator('.edge-label:visible')).toHaveCount(0);
+  await captions.check();
+  await expect(page.locator('.edge-label:visible')).toHaveText(['1', '0..N']);
   await language.selectOption('ja');
 
   const card = p => p.locator('.table-card').filter({ has: p.getByRole('button', { name: 'rooms', exact: true }) });
@@ -801,9 +892,16 @@ base('defaults to English and restores settings and dragged tables in a reopened
     await expect(restored.getByRole('combobox', { name: '言語' })).toHaveValue('ja');
     await expect(restored.getByRole('button', { name: '物理名', exact: true })).toHaveAttribute('aria-pressed', 'true');
     await expect(restored.getByRole('checkbox', { name: '範囲外の参照先' })).not.toBeChecked();
+    const restoredCaptions = restored.getByRole('checkbox', { name: '多重度のキャプション', exact: true });
+    await expect(restoredCaptions).toBeChecked();
+    await expect(restored.locator('.edge-label:visible')).toHaveText(['1', '0..N']);
+    await restoredCaptions.uncheck();
     await restored.getByRole('button', { name: 'テーブル配置を初期化' }).click();
     expect(await position(restored)).toEqual(before);
     await restored.reload();
+    await expect(restored.locator('.edge-label:visible')).toHaveCount(0);
+    await restored.locator('.viewer-settings summary').click();
+    await expect(restoredCaptions).not.toBeChecked();
     expect(await position(restored)).toEqual(before);
     await expect(restored.getByRole('button', { name: 'テーブル配置を初期化' })).toBeDisabled();
   } finally {
