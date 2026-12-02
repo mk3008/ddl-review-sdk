@@ -184,12 +184,12 @@ export function createDdlReviewViewer(root, {
   const tableHeading = listHeading('tables', tablePanel, saved?.tableListOpen, count);
   const schema = element('select', { id: prefix + '-schema' });
   const allSchemas = text('option', 'allSchemas', { value: '' });
-  const schemaFilter = element('div', { class: 'group-filter' },
-    text('label', 'schema', { for: schema.id }), schema,
+  const schemaFilter = element('div', {},
+    text('label', 'schema', { class: 'filter-label', for: schema.id }), schema,
   );
   const group = label(element('div', { class: 'subsystem-list', role: 'group', id: prefix + '-subsystem-list' }), 'subsystem');
   const groupFilter = element('div', { class: 'subsystem-filter' },
-    listHeading('subsystemList', group, saved?.subsystemListOpen), group,
+    text('span', 'subsystemList', { class: 'filter-label' }), group,
   );
   const viewport = element('div', { class: 'viewport' });
   const canvas = label(element('div', { class: 'graph-canvas', tabindex: '0', role: 'region' }), 'canvas');
@@ -306,11 +306,16 @@ export function createDdlReviewViewer(root, {
     headerActions.append(repo);
   }
   heading.append(headerActions);
-  sidebar.append(
+  const scopePanel = element('div', { class: 'scope-panel', id: prefix + '-scope-panel' },
     schemaFilter,
-    text('span', 'scope', { class: 'filter-label' }),
-    label(element('div', { class: 'seg' }, groups, all), 'scope'),
+    element('div', {},
+      text('span', 'scope', { class: 'filter-label' }),
+      label(element('div', { class: 'seg', role: 'group' }, groups, all), 'scope'),
+    ),
     groupFilter,
+  );
+  sidebar.append(
+    listHeading('diagramScope', scopePanel, saved?.subsystemListOpen), scopePanel,
     tableHeading, tablePanel,
     settings,
   );
@@ -377,7 +382,7 @@ export function createDdlReviewViewer(root, {
   function saveSettings() {
     writeSaved(settingsKey, {
       locale, language, external: external.checked, captions: captions.checked, desktopMenuOpen,
-      subsystemListOpen: !group.hidden, tableListOpen: !tablePanel.hidden,
+      subsystemListOpen: !scopePanel.hidden, tableListOpen: !tablePanel.hidden,
     });
   }
 

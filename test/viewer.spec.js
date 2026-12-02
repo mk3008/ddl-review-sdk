@@ -228,19 +228,25 @@ test('shows the mobile table menu in a drawer without narrowing the canvas', asy
   await expect(page.getByRole('button', { name: 'すべて', exact: true })).toHaveAttribute('aria-pressed', 'true');
 });
 
-base('folds subsystem and table lists independently across desktop and mobile', async ({ page }) => {
+base('folds schema, scope and subsystems together while keeping tables and settings independent', async ({ page }) => {
   await page.goto('/');
   const headingButton = name => page.getByRole('heading').getByRole('button', { name, exact: true });
-  const subsystems = headingButton('Subsystems');
+  const scope = headingButton('Diagram scope');
   const tables = headingButton('Tables');
-  await expect(subsystems).toHaveAttribute('aria-expanded', 'true');
+  await expect(scope).toHaveAttribute('aria-expanded', 'true');
   await expect(tables).toHaveAttribute('aria-expanded', 'true');
-  const subsystemPanel = page.locator('#' + await subsystems.getAttribute('aria-controls'));
+  const scopePanel = page.locator('#' + await scope.getAttribute('aria-controls'));
   const tablePanel = page.locator('#' + await tables.getAttribute('aria-controls'));
   const search = tablePanel.getByRole('searchbox');
   const entries = tablePanel.locator('.table-entry');
 
-  const selectedGroup = subsystemPanel.getByRole('button', { name: '滞在サポート', exact: true });
+  const schema = scopePanel.getByRole('combobox', { name: 'Schema', exact: true });
+  const bySubsystem = scopePanel.getByRole('button', { name: 'Subsystem', exact: true });
+  const subsystemList = scopePanel.getByRole('group', { name: 'Subsystem', exact: true });
+  const selectedGroup = subsystemList.getByRole('button', { name: '滞在サポート', exact: true });
+  await expect(scopePanel.getByRole('button', { name: 'All', exact: true })).toBeVisible();
+  await expect(scopePanel.getByRole('button', { expanded: true })).toHaveCount(0);
+  await schema.selectOption('service');
   await selectedGroup.click();
   await search.fill('依頼');
   await expect(entries).toHaveText(['滞在中の依頼']);
@@ -250,9 +256,14 @@ base('folds subsystem and table lists independently across desktop and mobile', 
     tables: Array.from(stage.querySelectorAll('.table-card'), card => [card.dataset.table, card.style.left, card.style.top]),
   }));
   const initialGraph = await positions();
-  await subsystems.press('Enter');
-  await expect(subsystemPanel).toBeHidden();
-  await expect(subsystems).toHaveAttribute('aria-expanded', 'false');
+  await scope.press('Enter');
+  await expect(scopePanel).toBeHidden();
+  await expect(scope).toHaveAttribute('aria-expanded', 'false');
+  await expect(schema).toBeHidden();
+  await expect(bySubsystem).toBeHidden();
+  await expect(subsystemList).toBeHidden();
+  await expect(entries).toHaveText(['滞在中の依頼']);
+  await expect(page.locator('.viewer-settings summary')).toBeVisible();
   await expect(search).toHaveValue('依頼');
   await tables.press('Space');
   await expect(tablePanel).toBeHidden();
@@ -261,30 +272,66 @@ base('folds subsystem and table lists independently across desktop and mobile', 
   await expect(page.locator('.popover strong')).toHaveText('滞在中の依頼');
   expect(await positions()).toEqual(initialGraph);
 
-  await subsystems.click();
+  await scope.click();
+  await expect(schema).toHaveValue('service');
+  await expect(bySubsystem).toHaveAttribute('aria-pressed', 'true');
   await expect(selectedGroup).toHaveAttribute('aria-pressed', 'true');
   await expect(tablePanel).toBeHidden();
   await tables.click();
   await expect(search).toHaveValue('依頼');
   await expect(entries).toHaveAttribute('aria-current', 'true');
 
-  await page.setViewportSize({ width: 390, height: 844 });
+  await page.setViewportSize({ width: 360, height: 364 });
   const open = page.getByRole('button', { name: 'Open table menu' });
   const drawer = page.getByRole('dialog', { name: 'Table list' });
   await open.click();
-  await subsystems.click();
+  await expect(drawer.getByRole('button', { name: 'Diagram scope', exact: true })).toBeInViewport();
+  await scope.click();
   await drawer.getByRole('button', { name: 'Close table menu' }).click();
   await open.click();
-  await expect(subsystemPanel).toBeHidden();
+  await expect(scopePanel).toBeHidden();
   await expect(entries).toBeVisible();
+  const settings = drawer.locator('.viewer-settings summary');
+  await settings.click();
+  await expect(drawer.getByRole('combobox', { name: 'Language' })).toBeVisible();
+  await expect(scopePanel).toBeHidden();
+  await settings.click();
   await tables.click();
   await page.reload();
   await open.click();
-  await expect(subsystems).toHaveAttribute('aria-expanded', 'false');
+  await expect(scope).toHaveAttribute('aria-expanded', 'false');
   await expect(tables).toHaveAttribute('aria-expanded', 'false');
   await tables.click();
   await expect(search).toBeVisible();
-  await expect(subsystemPanel).toBeHidden();
+  await expect(scopePanel).toBeHidden();
+});
+
+base.describe('short touch drawer', () => {
+  base.use({ viewport: { width: 360, height: 364 }, hasTouch: true });
+
+  base('keeps the table list usable alongside many subsystems and open settings', async ({ page }) => {
+    await page.goto('/');
+    const sql = Array.from({ length: 28 }, (_, index) => {
+      const table = `${index % 2 ? 'first_schema' : 'second_schema'}.item_${index}`;
+      return `CREATE TABLE ${table} (id INT); COMMENT ON TABLE ${table} IS '{"subsystem":"Group ${index}"}';`;
+    }).join('\n');
+    await page.locator('input[type=file]').setInputFiles({
+      name: 'groups.sql', mimeType: 'application/sql', buffer: Buffer.from(sql),
+    });
+    await page.getByRole('button', { name: 'Open table menu' }).click();
+    const drawer = page.getByRole('dialog', { name: 'Table list' });
+    await drawer.getByRole('button', { name: 'All', exact: true }).click();
+    const settings = drawer.locator('.viewer-settings summary');
+    await settings.click();
+    await expect(drawer.getByRole('combobox', { name: 'Language' })).toBeVisible();
+    const list = drawer.locator('.table-list');
+    const entry = list.getByRole('button', { name: 'item_27', exact: true });
+    expect((await list.boundingBox()).height).toBeGreaterThanOrEqual((await entry.boundingBox()).height);
+    await drawer.getByRole('searchbox').fill('item_27');
+    await entry.click({ timeout: 5000 });
+    await expect(drawer).toBeHidden();
+    await expect(page.locator('.popover strong')).toHaveText('item_27');
+  });
 });
 
 base('only groups tables by declared subsystem and keeps undeclared FK children unassigned', async ({ page }) => {
@@ -412,8 +459,16 @@ test('embeds the bundled SDK with a host-supplied path and no file picker', asyn
   await page.goto('/');
   await tableSection.click();
   await expect(tableSection).toHaveAttribute('aria-expanded', 'false');
+  // Existing embedded installations may already have folded the old subsystem list.
+  await page.evaluate(() => localStorage.setItem('ddl-review:v1:embedded:settings',
+    JSON.stringify({ locale: 'ja', subsystemListOpen: false })));
   await page.goto('/embedded');
   await expect(tableSection).toHaveAttribute('aria-expanded', 'true');
+  const scopeSection = page.getByRole('button', { name: '表示範囲', exact: true });
+  await expect(scopeSection).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.getByRole('button', { name: 'すべて', exact: true })).toBeHidden();
+  await scopeSection.click();
+  await expect(page.getByRole('button', { name: 'すべて', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'ファイルを開く' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'DDLを表示' })).toHaveCount(0);
   await expect(page.locator('.source-name')).toHaveText('db/schema.sql');
@@ -560,6 +615,7 @@ test('switches UI language from the settings dropdown without changing DDL names
   await expect(language).toBeHidden();
   await settings.click();
   await expect(language).toHaveAccessibleName('言語');
+  await expect(page.getByRole('button', { name: '表示範囲', exact: true })).toBeVisible();
   await expect(language.locator('option')).toHaveText(['日本語', 'English']);
   await expect(language).toHaveValue('ja');
   await expect(language).toHaveCSS('background-color', 'rgb(255, 255, 255)');
@@ -569,6 +625,7 @@ test('switches UI language from the settings dropdown without changing DDL names
   await page.getByRole('button', { name: '予約者名', exact: true }).click();
   await language.selectOption('en');
   await expect(language).toHaveAccessibleName('Language');
+  await expect(page.getByRole('button', { name: 'Diagram scope', exact: true })).toBeVisible();
   await expect(settings).toHaveText('Settings');
   await expect(page.locator('.ddl-review')).toHaveAttribute('lang', 'en');
   await expect(page.getByRole('button', { name: 'Open file' })).toBeVisible();

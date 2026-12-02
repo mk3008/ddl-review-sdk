@@ -8,7 +8,7 @@ Review tables, columns, and foreign keys from PostgreSQL or SQLite/D1 schema sna
 
 Open a UTF-8 SQL file or edit the current SQL with **Show DDL** and **Apply**. The viewer processes the SQL in your browser.
 
-- Use the table menu to filter by schema, subsystem, or table name. Search matches both local and physical names. Select **Subsystems** or **Tables** to fold that list. The browser remembers which lists are open.
+- Open **Diagram scope** in the table menu to choose a schema, switch between all tables and a subsystem, or select a subsystem. Collapse the section to keep the current selection and make room for **Tables**, where you can search by local or physical name. The browser remembers whether each section is open.
 - Select a table, column, or relationship to show its details. Use the diagram toolbar to collapse or expand columns for all tables in the current view. Use the control in a table header to change that table individually.
 - Drag a table to reposition it or drag the canvas to pan. Touchscreens support pinch to zoom.
 - The interface starts in English. The browser remembers your interface language, displayed name style, whether to show references outside the current scope, and desktop menu visibility.

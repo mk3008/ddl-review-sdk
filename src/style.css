@@ -77,17 +77,22 @@
   border-right: 1px solid var(--line);
   padding: 12px 11px 9px;
   max-height: max(420px, calc(100dvh - var(--header-height)));
-  overflow: hidden;
+  overflow: auto;
 }
-.ddl-review .filter-label, .ddl-review .group-filter label {
+.ddl-review .filter-label {
   display: block;
   margin-bottom: 4px;
   font-size: 12px;
   font-weight: 700;
   color: var(--muted);
 }
-.ddl-review .group-filter { margin-top: 8px; }
-.ddl-review .sidebar > .group-filter:first-child { margin: 0 0 8px; }
+.ddl-review .scope-panel {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 6px;
+  padding-inline: 3px;
+}
 .ddl-review :is(select, input[type=search]) {
   width: 100%;
   padding: 5px 7px;
@@ -98,7 +103,7 @@
 }
 .ddl-review h2 { font-size: 14px; }
 .ddl-review .list-heading { flex: none; }
-.ddl-review .sidebar > .list-heading { margin-top: 6px; }
+.ddl-review .sidebar > .list-heading:not(:first-child) { margin-top: 6px; }
 .ddl-review .list-toggle {
   display: flex;
   align-items: center;
@@ -115,7 +120,8 @@
 .ddl-review .list-toggle svg { width: 15px; height: 15px; color: var(--muted); }
 .ddl-review .list-toggle[aria-expanded=false] svg { transform: rotate(-90deg); }
 .ddl-review .list-toggle .muted { margin-inline-start: auto; font-weight: 400; }
-.ddl-review .table-panel { display: flex; flex-direction: column; min-height: 0; }
+/* Keep search and at least one result reachable when the scope or settings are open. */
+.ddl-review .table-panel { display: flex; flex-direction: column; min-height: 66px; }
 .ddl-review .table-list {
   display: flex;
   flex-direction: column;
@@ -428,9 +434,9 @@
 
 .ddl-review .menu-toggle { flex: none; }
 
-.ddl-review .subsystem-filter { display: flex; flex: none; flex-direction: column; }
-.ddl-review .sidebar:has(> .table-panel[hidden]) .subsystem-filter { flex-shrink: 1; min-height: 0; }
-.ddl-review .sidebar:has(> .table-panel[hidden]) .subsystem-list { max-height: none; }
+.ddl-review .subsystem-filter { display: flex; flex-direction: column; min-height: 0; }
+.ddl-review .sidebar:has(> .table-panel[hidden]):not(:has(.viewer-settings[open])) .scope-panel { flex-shrink: 1; min-height: 0; }
+.ddl-review .sidebar:has(> .table-panel[hidden]):not(:has(.viewer-settings[open])) .subsystem-list { max-height: none; }
 .ddl-review .subsystem-list {
   display: flex;
   flex-direction: column;
