@@ -148,6 +148,45 @@ test('applies edited DDL locally and leaves the diagram intact on errors or canc
   expect(requests).toEqual([]);
 });
 
+test('toggles columns for the displayed tables and preserves folded state outside the diagram', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('group', { name: 'サブシステム', exact: true })
+    .getByRole('button', { name: '予約', exact: true }).click();
+  const open = page.getByRole('button', { name: '列をすべて開く', exact: true });
+  const close = page.getByRole('button', { name: '列をすべて閉じる', exact: true });
+  const cards = page.locator('.table-card');
+  const rows = cards.locator('.column');
+  await expect(cards).toHaveCount(3);
+  await expect(cards.locator('.column-toggle[aria-expanded=true]')).toHaveCount(3);
+  await expect(page.locator('.table-card.boundary .column-label')).toHaveText(['宿泊予約ID']);
+  await page.getByRole('button', { name: '客室名', exact: true }).click();
+  await expect(page.locator('.popover strong')).toHaveText('客室名');
+  await close.press('Enter');
+  await expect(open).toBeFocused();
+  await expect(rows).toHaveCount(0);
+  await expect(page.locator('.popover')).toHaveCount(0);
+  await expect(page.locator('.edge-line')).toHaveCount(2);
+
+  // The fourth, out-of-scope table retained its expanded columns. A mixed view opens the rest.
+  await page.getByRole('button', { name: 'すべて', exact: true }).click();
+  await expect(cards).toHaveCount(4);
+  await expect(cards.locator('.column-toggle[aria-expanded=false]')).toHaveCount(3);
+  await expect(rows.locator('.column-label')).toHaveText(['担当者ID', '担当者名']);
+  await open.click();
+  await expect(cards.locator('.column-toggle[aria-expanded=true]')).toHaveCount(4);
+  await expect(rows).toHaveCount(11);
+  await page.getByRole('button', { name: '客室の列を折りたたむ', exact: true }).click();
+  await expect(open).toBeVisible();
+
+  await page.setViewportSize({ width: 360, height: 364 });
+  await expect(page.getByRole('dialog', { name: 'テーブル一覧' })).toBeHidden();
+  await expect(open).toBeInViewport({ ratio: 1 });
+  await open.click();
+  await expect(rows).toHaveCount(11);
+  await close.click();
+  await expect(rows).toHaveCount(0);
+});
+
 test('shows the mobile table menu in a drawer without narrowing the canvas', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 850 });
   await page.goto('/');
@@ -378,6 +417,10 @@ test('embeds the bundled SDK with a host-supplied path and no file picker', asyn
   await expect(page.getByRole('button', { name: '適用', exact: true })).toHaveCount(0);
   await page.getByRole('button', { name: '閉じる', exact: true }).click();
   await expect(page.locator('.table-title')).toHaveText('entries');
+  await page.getByRole('button', { name: '列をすべて閉じる', exact: true }).click();
+  await expect(page.locator('.table-card .column')).toHaveCount(0);
+  await page.getByRole('button', { name: '列をすべて開く', exact: true }).click();
+  await expect(page.locator('.table-card .column-label')).toHaveText('id');
   await page.getByRole('button', { name: '初期ページに戻る' }).click();
   await expect(page.locator('.table-title')).toHaveCount(0);
 });
@@ -520,6 +563,7 @@ test('switches UI language from the settings dropdown without changing DDL names
   await expect(settings).toHaveText('Settings');
   await expect(page.locator('.ddl-review')).toHaveAttribute('lang', 'en');
   await expect(page.getByRole('button', { name: 'Open file' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Collapse all columns', exact: true })).toBeVisible();
   await expect(page.getByRole('group', { name: 'Subsystem', exact: true }).getByRole('button', { pressed: true })).toHaveText('予約');
   await expect(page.locator('.popover strong')).toHaveText('予約者名');
   await expect(page.locator('.popover')).toContainText('Sample');
@@ -634,15 +678,19 @@ test('anchors single-column keys to rows and composite keys to table headers', a
         entry_id INTEGER,
         FOREIGN KEY (entry_tenant, entry_id) REFERENCES entry(tenant_id, id)
       );
+      COMMENT ON TABLE note IS '短い説明';
     `),
   });
   await expect(page.locator('.table-card')).toHaveCount(3);
+  await expect(page.locator('.table-summary').getByText('短い説明')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'noteの概要を展開する' })).toHaveCount(0);
   const card = page.locator('.table-card').filter({ has: page.getByRole('button', { name: 'category', exact: true }) });
   const summary = card.getByRole('button', { name: 'categoryの概要を展開する' });
   const summaryText = '文書や備品を分類します。親カテゴリを設定すると、分類を階層で管理できます。親カテゴリが空欄の項目は最上位の分類として表示されます。';
   await expect(summary).toHaveText(summaryText);
   await expect(summary.locator('.summary-text')).toBeVisible();
-  await expect(summary.locator('.summary-text')).toHaveCSS('-webkit-line-clamp', '2');
+  const visibleLines = text => text.evaluate(node => node.clientHeight / parseFloat(getComputedStyle(node).lineHeight));
+  expect(await visibleLines(summary.locator('.summary-text'))).toBe(1);
   await expect(card).not.toContainText('Example category');
   const row = card.locator('.column[title=id]');
   const before = (await row.boundingBox()).y;
@@ -651,11 +699,12 @@ test('anchors single-column keys to rows and composite keys to table headers', a
   await expect(expanded).toBeFocused();
   await expect(expanded).toHaveText(summaryText);
   await expect(expanded).toHaveAttribute('aria-expanded', 'true');
-  await expect(expanded.locator('.summary-text')).toHaveCSS('-webkit-line-clamp', 'none');
+  expect(await visibleLines(expanded.locator('.summary-text'))).toBeGreaterThan(1);
+  expect(await expanded.locator('.summary-text').evaluate(node => node.clientHeight === node.scrollHeight)).toBe(true);
   expect((await row.boundingBox()).y).toBeGreaterThan(before);
   await expanded.click();
   await expect(summary).toHaveAttribute('aria-expanded', 'false');
-  await expect(summary.locator('.summary-text')).toBeVisible();
+  expect(await visibleLines(summary.locator('.summary-text'))).toBe(1);
   expect((await row.boundingBox()).y).toBeCloseTo(before, 0);
   await card.getByRole('button', { name: 'category', exact: true }).click();
   await expect(page.locator('.popover .sample-block li')).toHaveText(['Example category', 'Another category']);

@@ -193,7 +193,7 @@ export function createDdlReviewViewer(root, {
   );
   const viewport = element('div', { class: 'viewport' });
   const canvas = label(element('div', { class: 'graph-canvas', tabindex: '0', role: 'region' }), 'canvas');
-  const stage = element('div', { class: 'graph-stage' });
+  const stage = element('div', { class: 'graph-stage', id: prefix + '-stage' });
   const popup = element('div', { class: 'popup-layer' });
   const main = label(element('section', { class: 'graph' }), 'graph');
   const all = action('all', () => setScope('all'));
@@ -229,12 +229,13 @@ export function createDdlReviewViewer(root, {
   );
   const zoomValue = label(element('span', { class: 'muted' }), 'zoom');
   const reset = iconAction(icons.rotateCcw, 'resetLayout', resetLayout, { disabled: '' });
+  const toggleColumns = element('button', { type: 'button', 'aria-controls': stage.id });
   const zoomBar = element('div', { class: 'zoom-bar' },
     iconAction(icons.minus, 'zoomOut', () => zoomBy(1 / 1.2)),
     zoomValue,
     iconAction(icons.plus, 'zoomIn', () => zoomBy(1.2)),
     iconAction(icons.maximize, 'fit', () => fit()),
-    reset,
+    reset, toggleColumns,
   );
   const legend = element('div', { class: 'legend' }, ...Object.entries(cardinalities).map(([value, key]) => {
     const symbol = svg('svg', { viewBox: '-26 -8 27 16', width: 27, height: 16, 'aria-hidden': 'true' });
@@ -314,7 +315,9 @@ export function createDdlReviewViewer(root, {
     settings,
   );
   canvas.append(stage);
-  viewport.append(canvas, popup, zoomBar, legend, subsystemLegend);
+  const footer = element('div', { class: 'diagram-footer' }, zoomBar,
+    element('div', { class: 'diagram-legends' }, subsystemLegend, legend));
+  viewport.append(canvas, popup, footer);
   main.append(viewport);
   const workspace = element('div', { class: 'workspace' }, sidebar, main);
   shell.append(heading, status, workspace, dialog, drawer);
@@ -577,6 +580,17 @@ export function createDdlReviewViewer(root, {
       const summary = boundary ? '' : table.meta.comment?.trim() ?? '';
       cards.set(id, { table, columns, external: Boolean(boundary), summary, summaryHeight: 0 });
     }
+    const columnTables = [...cards.values()].filter(card => card.table.columns.size);
+    const expand = columnTables.some(card => folded.has(card.table.id));
+    toggleColumns.disabled = !columnTables.length;
+    toggleColumns.textContent = t(expand ? 'expandAllColumns' : 'collapseAllColumns');
+    toggleColumns.onclick = () => {
+      for (const { table } of columnTables) {
+        if (expand) folded.delete(table.id);
+        else folded.add(table.id);
+      }
+      render();
+    };
     measureSummaries();
     for (const card of cards.values()) card.metrics = cardMetrics(card);
     if (selected && (!cards.has(selected.id) || (selected.column !== undefined &&

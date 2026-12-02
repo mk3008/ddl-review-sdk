@@ -261,7 +261,7 @@
 .ddl-review .summary-text.summary-clamped {
   display: -webkit-box;
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
+  -webkit-line-clamp: 1;
   overflow: hidden;
 }
 .ddl-review .sample-values { list-style: none; margin: 0; padding: 0; }
@@ -289,9 +289,17 @@
 }
 .ddl-review .column-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ddl-review .column.highlighted { color: var(--blue); background: var(--blue-soft); font-weight: 700; }
-.ddl-review .zoom-bar, .ddl-review .legend {
+.ddl-review .diagram-footer {
   position: absolute;
-  bottom: 15px;
+  inset: auto 13px 15px;
+  display: flex;
+  align-items: end;
+  flex-wrap: wrap-reverse;
+  gap: 6px 10px;
+  pointer-events: none;
+}
+.ddl-review .diagram-legends { display: grid; justify-items: end; gap: 5px; margin-left: auto; max-width: 100%; }
+.ddl-review .zoom-bar, .ddl-review .legend {
   display: flex;
   align-items: center;
   gap: 4px;
@@ -300,10 +308,16 @@
   border-radius: 7px;
   background: #fffffff5;
 }
-.ddl-review .zoom-bar { left: 13px; }
+.ddl-review .zoom-bar { flex-wrap: wrap; max-width: 100%; pointer-events: auto; }
 .ddl-review .zoom-bar button { border: 0; font-size: 12px; }
 .ddl-review .zoom-bar .muted { width: 36px; text-align: center; }
-.ddl-review .legend { right: 13px; flex-wrap: wrap; max-width: calc(100% - 205px); gap: 3px 10px; padding: 5px 8px; font-size: 11px; color: var(--muted); pointer-events: none; }
+@container (max-width: 359px) {
+  .ddl-review .diagram-footer { inset-inline: 7px; }
+  .ddl-review .zoom-bar { gap: 2px; }
+  .ddl-review .zoom-bar .icon-button { width: 30px; }
+  .ddl-review .zoom-bar .muted { width: 30px; }
+}
+.ddl-review .legend { flex-wrap: wrap; gap: 3px 10px; padding: 5px 8px; font-size: 11px; color: var(--muted); pointer-events: none; }
 .ddl-review .legend-item { display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; }
 .ddl-review .popup-layer { position: absolute; inset: 0; pointer-events: none; z-index: 2; }
 .ddl-review .popover {
@@ -445,10 +459,6 @@
 }
 .ddl-review .subsystem-name { min-width: 0; overflow-wrap: anywhere; }
 .ddl-review .subsystem-legend {
-  position: absolute;
-  right: 12px;
-  bottom: 64px;
-  max-width: calc(100% - 24px);
   display: flex;
   flex-wrap: wrap;
   gap: 3px 10px;

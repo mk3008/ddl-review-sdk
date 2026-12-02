@@ -9,7 +9,7 @@ Review tables, columns, and foreign keys from PostgreSQL or SQLite/D1 schema sna
 Open a UTF-8 SQL file or edit the current SQL with **Show DDL** and **Apply**. The viewer processes the SQL in your browser.
 
 - Use the table menu to filter by schema, subsystem, or table name. Search matches both local and physical names. Select **Subsystems** or **Tables** to fold that list. The browser remembers which lists are open.
-- Select a table, column, or relationship to show its details. Collapse columns with the control in each table header.
+- Select a table, column, or relationship to show its details. Use the diagram toolbar to collapse or expand columns for all tables in the current view. Use the control in a table header to change that table individually.
 - Drag a table to reposition it or drag the canvas to pan. Touchscreens support pinch to zoom.
 - The interface starts in English. The browser remembers your interface language, displayed name style, whether to show references outside the current scope, and desktop menu visibility.
 - Reopen the same DDL snapshot in the same browser to restore dragged table positions. Each subsystem, schema filter, and **All** view has its own layout. **Reset table layout**, next to the zoom controls, restores automatic placement for the current view. The browser stores coordinates and a snapshot fingerprint. Open the SQL file again to use its saved layout.
@@ -27,7 +27,7 @@ COMMENT ON COLUMN booking.rooms.id IS
 | Field | Purpose |
 | --- | --- |
 | `localName` | Table or column display name. The viewer uses the physical name if this field is missing. |
-| `comment` | Description. The table card shows an expandable overview for longer text. Plain text comments are also supported. |
+| `comment` | Description. The table card shows one line. Click a truncated description to read the full text. Plain text comments are also supported. |
 | `sample` | A JSON example value or an array of examples, shown in the details popover. |
 | `subsystem` | Table grouping for the subsystem filter. |
 
