@@ -1,7 +1,7 @@
 import {
   AlterTableAddConstraint, AlterTableStatement, ColumnReference, CommentOnStatement,
   CreateIndexStatement, CreateSchemaStatement, CreateTableParser, CreateTableQuery, SqlFormatter, SqlParser,
-  SqlTokenizer, TokenType,
+  SqlTokenizer, TokenType, QueryScopeCollector, SimpleSelectQuery, BinarySelectQuery, ValuesQuery, TableSource,
 } from 'rawsql-ts';
 
 import { SchemaError } from './messages.js';
@@ -41,6 +41,40 @@ function parseStatement(segment, sql) {
   if (!pieces.length) return SqlParser.parse(rawText);
   pieces.push(sql.slice(start, segment.statementEnd));
   return SqlParser.parse(pieces.join(''));
+}
+
+/** Returns physical FROM/JOIN table names with their original qualification. Never executes SQL. */
+export function readTableReferences(sql) {
+  const tokenizer = new SqlTokenizer(sql);
+  let query;
+  let position = 0;
+  for (let segment; (segment = tokenizer.readNextStatement(position));) {
+    position = segment.nextPosition;
+    if (!segment.lexemes.length) continue;
+    if (query) throw new Error('Expected a single SELECT statement.');
+    query = parseStatement(segment, sql);
+  }
+  if (!(query instanceof SimpleSelectQuery || query instanceof BinarySelectQuery)) {
+    throw new Error('Expected a SELECT statement.');
+  }
+
+  const references = new Map();
+  for (const { query: scope, visibleCteNames } of new QueryScopeCollector().collect(query)) {
+    for (const cte of scope.withClause?.tables ?? []) {
+      if (!(cte.query instanceof SimpleSelectQuery || cte.query instanceof BinarySelectQuery || cte.query instanceof ValuesQuery)) {
+        throw new Error('Expected a read-only common table expression.');
+      }
+    }
+    const from = scope.fromClause;
+    if (!from) continue;
+    for (const { datasource } of [from.source, ...(from.joins ?? []).map(join => join.source)]) {
+      if (!(datasource instanceof TableSource)) continue;
+      const parts = qualified(datasource.qualifiedName);
+      if (parts.length === 1 && visibleCteNames.includes(parts[0])) continue;
+      references.set(JSON.stringify(parts), parts);
+    }
+  }
+  return [...references.values()];
 }
 
 function* parseStatements(sql) {
@@ -172,7 +206,7 @@ function createTable(statement, source, diagnose, dialect, typeCache) {
   const table = {
     id: keyOf(parts), name, displayName: displayParts.join('.'),
     schema: displayParts.slice(0, -1).join('.'),
-    columns: new Map(), primaryKey: [], unique: [], foreign: [], meta: {}, source,
+    columns: new Map(), primaryKey: [], unique: [], foreign: [], meta: {}, source, sources: [source],
   };
   if (statement.asSelectQuery) diagnose('selectColumns', source, table.displayName);
   for (const entry of statement.columns ?? []) {
@@ -231,11 +265,13 @@ export function parseSchema(sql, { dialect = 'postgresql' } = {}) {
       }
       target.meta = readMetadata(statement, (key, ...values) => diagnose(key, source, ...values));
       target.commentSource = source;
+      table.sources.push(source);
       continue;
     }
     if (statement instanceof AlterTableStatement) {
       const parts = qualified(statement.table);
       const table = tables.get(keyOf(parts));
+      if (table) table.sources.push(source);
       if (!table || statement.actions.some(action => !(action instanceof AlterTableAddConstraint)
         || action.constraint.kind === 'raw')) {
         diagnose('alterTable', source);
@@ -250,6 +286,7 @@ export function parseSchema(sql, { dialect = 'postgresql' } = {}) {
     if (statement instanceof CreateIndexStatement) {
       if (!statement.unique || statement.where) continue;
       const table = tables.get(keyOf(qualified(statement.tableName)));
+      if (table) table.sources.push(source);
       if (!table || statement.columns.some(({ expression, collation, operatorClass }) =>
         !(expression instanceof ColumnReference) || collation || operatorClass)) {
         diagnose('unknownUniqueness', source);

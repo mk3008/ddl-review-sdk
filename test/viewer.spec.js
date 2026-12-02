@@ -850,3 +850,46 @@ test('keeps the same table in independent positions by subsystem across reloads'
   await group.getByRole('button', { name: '予約', exact: true }).click();
   expect(await position()).toEqual(first);
 });
+
+test('reports physical selections and reveals the same element from saved evidence', async ({ page }) => {
+  const { fileURLToPath } = await import('node:url');
+  await page.route('**/evidence-test', route => route.fulfill({ contentType: 'text/html',
+    body: '<div id="sdk" style="height:600px"></div><link rel="stylesheet" href="/sdk.css"><script type="module" src="/host.js"></script>',
+  }));
+  await page.route('**/host.js', route => route.fulfill({ contentType: 'application/javascript', body: `
+    import { createDdlReviewViewer } from '/sdk.js';
+    window.events = [];
+    window.viewer = createDdlReviewViewer(document.querySelector('#sdk'), {
+      embedded: true, onSelectionChange(ref) { events.push(ref); }
+    });
+    viewer.setDDL({sql:
+      "CREATE TABLE domains.customer (id INTEGER PRIMARY KEY); " +
+      "CREATE TABLE sales.orders (customer_id INTEGER REFERENCES domains.customer(id));"});
+  ` }));
+  for (const [url, file] of [['sdk.js', 'index.js'], ['sdk.css', 'style.css']]) {
+    await page.route('**/' + url, route => route.fulfill({ path: fileURLToPath(new URL('../dist-sdk/' + file, import.meta.url)) }));
+  }
+  await page.goto('/evidence-test');
+  await page.locator('.table-title', { hasText: 'orders' }).click();
+  expect(await page.evaluate(() => events.at(-1))).toEqual({ type: 'table', table: 'sales.orders' });
+  await page.locator('.column', { hasText: 'customer_id' }).click();
+  const column = await page.evaluate(() => events.at(-1));
+  expect(column).toEqual({ type: 'column', table: 'sales.orders', column: 'customer_id' });
+  await page.locator('[data-edge]').press('Enter');
+  const edge = await page.evaluate(() => events.at(-1));
+  expect(edge).toEqual({ type: 'foreignKey', table: 'sales.orders', columns: ['customer_id'],
+    targetTable: 'domains.customer', targetColumns: ['id'] });
+  await page.locator('select[id$="-schema"]').selectOption('domains');
+  expect(await page.evaluate(() => events.at(-1))).toBeNull();
+  expect(await page.evaluate(ref => viewer.highlightEvidence(ref), edge)).toBe(true);
+  await expect(page.locator('[data-edge][aria-pressed=true]')).toHaveCount(1);
+  expect(await page.evaluate(ref => viewer.highlightEvidence(ref), edge)).toBe(true);
+  await expect(page.locator('[data-edge][aria-pressed=true]')).toHaveCount(1);
+  await page.getByRole('button', { name: 'ordersの列を折りたたむ' }).click();
+  expect(await page.evaluate(ref => viewer.highlightEvidence(ref), column)).toBe(true);
+  await expect(page.locator('.column.highlighted')).toHaveText(/customer_id/);
+  await page.evaluate(() => viewer.setDDL({ sql: 'CREATE TABLE sales.orders (id int);' }));
+  expect(await page.evaluate(ref => viewer.highlightEvidence(ref), edge)).toBe(false);
+  expect(await page.evaluate(ref => viewer.highlightEvidence(ref), column)).toBe(false);
+  expect(await page.evaluate(() => events.at(-1))).toBeNull();
+});

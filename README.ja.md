@@ -54,6 +54,8 @@ SQLite/D1の適用後DDLを渡す場合は、`setDDL` の入力に `dialect: 'sq
 
 ファイルを開く機能とDDLエディターは単体モードで表示され、`embedded: true` では非表示です。必要に応じて `openFile` と `editDDL` で個別に切り替えられます。`embedded: true` は高さのあるホスト領域に収まり、ヘッダーの色は `--ddl-header-background` と `--ddl-header-color` で指定できます。`onClose` を渡すとヘッダーからホストの戻る操作を呼べます。画面を破棄するときは `viewer.destroy()` を呼びます。
 
+`onSelectionChange(ref)` で選択中の表・列・外部キーの物理名を受け取れます。解除時は `null` が渡ります。履歴に残す場合はDDLの版と一緒に保存してください。`viewer.highlightEvidence(ref)` は対象を表示して強調し、対応する要素を一意に特定できない場合は `false` を返します。`parseSchema(sql, { dialect })` で同じ表・外部キー・診断・出典SQLを図の作成前に取得できます。`readTableReferences(sql)` は一つのSELECT文とそのサブクエリが参照する物理表の名前を返します。
+
 ## 開発
 
 Node.js 24以降を使用します。

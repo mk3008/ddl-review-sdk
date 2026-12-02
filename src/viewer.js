@@ -1,4 +1,6 @@
 import { parseSchema } from './schema.js';
+import { describeSelection, resolveEvidence } from './evidence.js';
+export { parseSchema, readTableReferences } from './schema.js';
 import { arrange, cardMetrics, cardWidth, connectionPath, selfLoopHeadroom } from './layout.js';
 import { icons } from './icons.js';
 import { version } from '../package.json';
@@ -93,7 +95,7 @@ function labelIconButton(control, label) {
 }
 
 export function createDdlReviewViewer(root, {
-  embedded = false, openFile = !embedded, editDDL = !embedded, title: headingTitle = `DDL Review v${version}`, onClose,
+  embedded = false, openFile = !embedded, editDDL = !embedded, title: headingTitle = `DDL Review v${version}`, onClose, onSelectionChange,
 } = {}) {
   const storagePrefix = 'ddl-review:v1:' + (embedded ? 'embedded:' : 'standalone:');
   const settingsKey = storagePrefix + 'settings';
@@ -214,6 +216,8 @@ export function createDdlReviewViewer(root, {
   let model = null;
   let selected = null;
   let selectedEdge = null;
+  let notifiedSelection = null;
+  let notifiedEdge = null;
   let scope = 'all';
   let selectedGroup = '';
   let hasDeclaredGroups = false;
@@ -541,7 +545,8 @@ export function createDdlReviewViewer(root, {
     }
     measureSummaries();
     for (const card of cards.values()) card.metrics = cardMetrics(card);
-    if (selected && !cards.has(selected.id)) selected = null;
+    if (selected && (!cards.has(selected.id) || (selected.column !== undefined &&
+        !cards.get(selected.id).columns.includes(selected.column)))) selected = null;
     visibleEdges = model.edges.filter(edge =>
       cards.has(edge.from) && cards.has(edge.to) && (base.has(edge.from) || base.has(edge.to)),
     );
@@ -554,6 +559,7 @@ export function createDdlReviewViewer(root, {
     refreshGraph();
     applyView();
     renderPopup();
+    notifySelection();
   }
 
   function summaryContents(text, clampText) {
@@ -759,6 +765,14 @@ export function createDdlReviewViewer(root, {
     }
   }
 
+  function notifySelection() {
+    if (!onSelectionChange || (selected?.id === notifiedSelection?.id &&
+        selected?.column === notifiedSelection?.column && selectedEdge === notifiedEdge)) return;
+    notifiedSelection = selected;
+    notifiedEdge = selectedEdge;
+    onSelectionChange(describeSelection(model, selected, selectedEdge));
+  }
+
   function setSelection(table, edgeId) {
     markTable(selected, false);
     selected = table;
@@ -782,6 +796,7 @@ export function createDdlReviewViewer(root, {
       if (group.nextElementSibling !== next) group.parentNode.insertBefore(group, next);
       next = group;
     }
+    notifySelection();
   }
 
   function selectionAnchor() {
@@ -803,6 +818,38 @@ export function createDdlReviewViewer(root, {
     if (reveal) listEntry(value.id)?.focus({ preventScroll: true });
     else anchor?.focus({ preventScroll: true });
     renderPopup();
+  }
+
+  function highlightEvidence(ref) {
+    if (destroyed) return false;
+    const target = resolveEvidence(model, ref);
+    if (!target) return false;
+
+    const visible = target.edge ? edgeNodes.has(target.edge.id) : cardNodes.has(target.id) &&
+      (target.column === undefined || cards.get(target.id).columns.includes(target.column));
+    if (!visible) {
+      if (target.column !== undefined) folded.delete(target.id);
+      // Keep the current scope whenever expanding a folded column is sufficient.
+      if (target.edge || !cardNodes.has(target.id) || cards.get(target.id).external) {
+        schema.value = '';
+        scope = 'all';
+        refreshSubsystems();
+        restorePlacements();
+      }
+      render();
+    }
+    if (target.edge) setSelection(null, target.edge.id);
+    else setSelection(target, null);
+    openedFromList = false;
+    const box = selectionBounds();
+    const frame = canvas.getBoundingClientRect();
+    if (box && (box.left < frame.left || box.right > frame.right || box.top < frame.top || box.bottom > frame.bottom)) {
+      pan.x += frame.left + frame.width / 2 - (box.left + box.right) / 2;
+      pan.y += frame.top + frame.height / 2 - (box.top + box.bottom) / 2;
+      applyView();
+    }
+    renderPopup();
+    return true;
   }
 
   function revealCard(id) {
@@ -900,13 +947,17 @@ export function createDdlReviewViewer(root, {
     positionPopup();
   }
 
-  function positionPopup() {
-    const position = popup.firstElementChild;
-    if (!position) return;
+  function selectionBounds() {
     const edgeLine = selectedEdge === null ? null : edgeNodes.get(selectedEdge)?.querySelector('.edge-line');
     const matrix = edgeLine?.getScreenCTM();
     const point = matrix && edgeLine.getPointAtLength(edgeLine.getTotalLength() / 2).matrixTransform(matrix);
-    const row = point ? new DOMRect(point.x, point.y, 0, 0) : selectionAnchor()?.getBoundingClientRect();
+    return point ? new DOMRect(point.x, point.y, 0, 0) : selectionAnchor()?.getBoundingClientRect();
+  }
+
+  function positionPopup() {
+    const position = popup.firstElementChild;
+    if (!position) return;
+    const row = selectionBounds();
     if (!row) return;
     const frame = viewport.getBoundingClientRect();
     if (row.right < frame.left || row.left > frame.right || row.bottom < frame.top || row.top > frame.bottom) {
@@ -1242,6 +1293,7 @@ export function createDdlReviewViewer(root, {
   render();
   return {
     setDDL,
+    highlightEvidence,
     destroy() {
       destroyed = true;
       clearDrag();

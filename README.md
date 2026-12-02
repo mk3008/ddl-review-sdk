@@ -52,6 +52,8 @@ viewer.setDDL({ sql: ddlText, sourceName: fileName, dialect: 'sqlite' });
 
 Set `dialect: 'sqlite'` for SQLite/D1 snapshots. Embedded mode fills the host container and hides the file picker and editor by default. Use `openFile` and `editDDL` to control those features, `onClose` to provide a return action, and `--ddl-header-background` and `--ddl-header-color` to theme the header. Call `viewer.destroy()` when removing the view.
 
+Supply `onSelectionChange(ref)` to receive the selected physical table, column, or foreign key. Clearing the selection reports `null`. Save the reference with the DDL revision it belongs to. `viewer.highlightEvidence(ref)` reveals a matching element, including a filtered or folded target, and returns `false` if the current diagram has no unique match. `parseSchema(sql, { dialect })` returns the viewer's tables, foreign keys, diagnostics, and original SQL statement locations without creating a viewer. Use `readTableReferences(sql)` to list the physical tables named by one SELECT statement, including its subqueries.
+
 ## Development
 
 Use Node.js 24 or later.
