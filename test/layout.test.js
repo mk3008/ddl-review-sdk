@@ -71,3 +71,55 @@ test('keeps incoming and outgoing references forward around a cycle', () => {
   assert.ok(x(0) < x(1) && x(0) < x(2));
   assert.ok(x(1) < x(3) && x(2) < x(3));
 });
+
+test('self-references follow a full three-quarter circle from a right-hand row to the top', () => {
+  const { cards, edges } = fixture([[0, 0], [0, 0], [0, 0], [0, 1]], 2);
+  const card = cards.get('0');
+  // Cover a key below a clamped table comment, a composite header port, and a much lower key.
+  card.summaryHeight = 45;
+  card.columns.push(...Array.from({ length: 24 }, (_, i) => `key${i}`));
+  card.metrics = cardMetrics(card);
+  edges[1].fromColumns = ['parent', 'other'];
+  edges[1].toColumns = ['id', 'other'];
+  edges[2].toColumns = ['key23'];
+
+  const layout = arrange(cards, edges);
+  const reversed = arrange(cards, edges.toReversed());
+  const { x, y: top } = layout.nodes.get('0');
+  const right = x + cardWidth;
+  const topPorts = new Set();
+  for (const edge of edges.slice(0, 3)) {
+    const { d } = connectionPath(edge, layout, cards);
+    assert.equal(connectionPath(edge, reversed, cards).d, d);
+    const sourceColumn = edge.fromColumns.length === 1 ? edge.toColumns[0] : undefined;
+    const rowY = top + card.metrics.connection(sourceColumn);
+    const [start, ...rest] = d.match(/[A-Z][^A-Z]*/g).map(s => s.trim().split(/\s+/));
+    assert.deepEqual(start, ['M', String(right), String(rowY)]);
+    let arcX = right;
+    let arcY = rowY;
+    if (edge === edges[2]) {
+      const [horizontal, stub] = rest.shift();
+      assert.equal(horizontal, 'H');
+      assert.ok(Number(stub) >= right + 20);
+      const [curve, x1, y1, x2, y2, endX, endY] = rest.shift();
+      assert.equal(curve, 'C');
+      arcX = Number(endX);
+      arcY = Number(endY);
+      assert.ok(Number(x1) > Number(stub) && Number(y1) === rowY);
+      assert.ok(Number(x2) < arcX && Number(y2) === arcY);
+    }
+    const [arc, rx, ry, rotation, largeArc, sweep, endX, endY] = rest.shift();
+    const radius = Number(rx);
+    assert.deepEqual([arc, ry, rotation, largeArc, sweep], ['A', rx, '0', '1', '0']);
+    assert.equal(Number(endX), arcX - radius);
+    assert.equal(Number(endY), arcY - radius);
+    assert.ok(x < Number(endX) && Number(endX) < right);
+    assert.ok(arcY - 2 * radius >= 0, 'crest fits above the table');
+    assert.ok(arcX + radius + 15 < layout.nodes.get('1').x, 'loop clears the next rank');
+    if (Number(endY) < top) assert.deepEqual(rest.shift(), ['V', String(top)]);
+    else assert.equal(Number(endY), top);
+    assert.equal(rest.length, 0);
+    topPorts.add(endX);
+  }
+  assert.equal(topPorts.size, 3);
+});

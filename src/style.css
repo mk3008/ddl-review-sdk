@@ -77,17 +77,22 @@
   border-right: 1px solid var(--line);
   padding: 12px 11px 9px;
   max-height: max(420px, calc(100dvh - var(--header-height)));
-  overflow: hidden;
+  overflow: auto;
 }
-.ddl-review .filter-label, .ddl-review .group-filter label {
+.ddl-review .filter-label {
   display: block;
   margin-bottom: 4px;
   font-size: 12px;
   font-weight: 700;
   color: var(--muted);
 }
-.ddl-review .group-filter { margin-top: 8px; }
-.ddl-review .sidebar > .group-filter:first-child { margin: 0 0 8px; }
+.ddl-review .scope-panel {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 6px;
+  padding-inline: 3px;
+}
 .ddl-review :is(select, input[type=search]) {
   width: 100%;
   padding: 5px 7px;
@@ -98,7 +103,7 @@
 }
 .ddl-review h2 { font-size: 14px; }
 .ddl-review .list-heading { flex: none; }
-.ddl-review .sidebar > .list-heading { margin-top: 6px; }
+.ddl-review .sidebar > .list-heading:not(:first-child) { margin-top: 6px; }
 .ddl-review .list-toggle {
   display: flex;
   align-items: center;
@@ -115,7 +120,8 @@
 .ddl-review .list-toggle svg { width: 15px; height: 15px; color: var(--muted); }
 .ddl-review .list-toggle[aria-expanded=false] svg { transform: rotate(-90deg); }
 .ddl-review .list-toggle .muted { margin-inline-start: auto; font-weight: 400; }
-.ddl-review .table-panel { display: flex; flex-direction: column; min-height: 0; }
+/* Keep search and at least one result reachable when the scope or settings are open. */
+.ddl-review .table-panel { display: flex; flex-direction: column; min-height: 66px; }
 .ddl-review .table-list {
   display: flex;
   flex-direction: column;
@@ -167,6 +173,7 @@
 .ddl-review .edge-active .edge-line,
 .ddl-review .edges [data-edge]:focus-visible .edge-line { stroke: var(--blue-emphasis); stroke-width: 2.7px; }
 .ddl-review .edge-line.dashed { stroke-dasharray: 6 4; }
+.ddl-review:not(.show-edge-captions) .edge-label { display: none; }
 .ddl-review .edge-label {
   font-size: 12px;
   font-weight: 700;
@@ -255,13 +262,12 @@
 }
 .ddl-review .summary-toggle:hover { background: var(--blue-soft); }
 .ddl-review .summary-toggle:focus-visible { outline-offset: -2px; }
-.ddl-review .summary-caption, .ddl-review .sample-caption { color: var(--muted); font-size: 10px; font-weight: 650; line-height: 14px; }
-.ddl-review .summary-caption, .ddl-review .summary-text { display: block; }
-.ddl-review .summary-text { overflow-wrap: anywhere; white-space: pre-wrap; }
+.ddl-review .sample-caption { color: var(--muted); font-size: 10px; font-weight: 650; line-height: 14px; }
+.ddl-review .summary-text { display: block; overflow-wrap: anywhere; white-space: pre-wrap; }
 .ddl-review .summary-text.summary-clamped {
   display: -webkit-box;
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
+  -webkit-line-clamp: 1;
   overflow: hidden;
 }
 .ddl-review .sample-values { list-style: none; margin: 0; padding: 0; }
@@ -289,9 +295,17 @@
 }
 .ddl-review .column-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ddl-review .column.highlighted { color: var(--blue); background: var(--blue-soft); font-weight: 700; }
-.ddl-review .zoom-bar, .ddl-review .legend {
+.ddl-review .diagram-footer {
   position: absolute;
-  bottom: 15px;
+  inset: auto 13px 15px;
+  display: flex;
+  align-items: end;
+  flex-wrap: wrap-reverse;
+  gap: 6px 10px;
+  pointer-events: none;
+}
+.ddl-review .diagram-legends { display: grid; justify-items: end; gap: 5px; margin-left: auto; max-width: 100%; }
+.ddl-review .zoom-bar, .ddl-review .legend {
   display: flex;
   align-items: center;
   gap: 4px;
@@ -300,10 +314,17 @@
   border-radius: 7px;
   background: #fffffff5;
 }
-.ddl-review .zoom-bar { left: 13px; }
+.ddl-review .zoom-bar { flex-wrap: wrap; max-width: 100%; pointer-events: auto; }
 .ddl-review .zoom-bar button { border: 0; font-size: 12px; }
 .ddl-review .zoom-bar .muted { width: 36px; text-align: center; }
-.ddl-review .legend { right: 13px; padding: 6px 8px; font-size: 11px; color: var(--muted); pointer-events: none; }
+@container (max-width: 359px) {
+  .ddl-review .diagram-footer { inset-inline: 7px; }
+  .ddl-review .zoom-bar { gap: 2px; }
+  .ddl-review .zoom-bar .icon-button { width: 30px; }
+  .ddl-review .zoom-bar .muted { width: 30px; }
+}
+.ddl-review .legend { flex-wrap: wrap; gap: 3px 10px; padding: 5px 8px; font-size: 11px; color: var(--muted); pointer-events: none; }
+.ddl-review .legend-item { display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; }
 .ddl-review .popup-layer { position: absolute; inset: 0; pointer-events: none; z-index: 2; }
 .ddl-review .popover {
   position: absolute;
@@ -413,9 +434,9 @@
 
 .ddl-review .menu-toggle { flex: none; }
 
-.ddl-review .subsystem-filter { display: flex; flex: none; flex-direction: column; }
-.ddl-review .sidebar:has(> .table-panel[hidden]) .subsystem-filter { flex-shrink: 1; min-height: 0; }
-.ddl-review .sidebar:has(> .table-panel[hidden]) .subsystem-list { max-height: none; }
+.ddl-review .subsystem-filter { display: flex; flex-direction: column; min-height: 0; }
+.ddl-review .sidebar:has(> .table-panel[hidden]):not(:has(.viewer-settings[open])) .scope-panel { flex-shrink: 1; min-height: 0; }
+.ddl-review .sidebar:has(> .table-panel[hidden]):not(:has(.viewer-settings[open])) .subsystem-list { max-height: none; }
 .ddl-review .subsystem-list {
   display: flex;
   flex-direction: column;
@@ -444,10 +465,6 @@
 }
 .ddl-review .subsystem-name { min-width: 0; overflow-wrap: anywhere; }
 .ddl-review .subsystem-legend {
-  position: absolute;
-  right: 12px;
-  bottom: 64px;
-  max-width: calc(100% - 24px);
   display: flex;
   flex-wrap: wrap;
   gap: 3px 10px;
@@ -467,7 +484,6 @@
 .ddl-review [data-subsystem-edge="crossing"] { --subsystem-line: var(--subsystem-crossing); --subsystem-weight: 2px; }
 .ddl-review [data-subsystem-edge="crossing"] .edge-line { stroke-dasharray: 6 4; }
 .ddl-review [data-subsystem-edge="context"]:not(.edge-active, .edge-muted, :focus-visible) { opacity: .5; }
-.ddl-review .edges:has([data-subsystem-edge]) marker path { fill: context-stroke; }
 @media (pointer: coarse) {
   .ddl-review .list-toggle { min-height: 36px; }
   .ddl-review .subsystem-row { min-height: 36px; }

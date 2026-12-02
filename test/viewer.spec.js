@@ -65,7 +65,7 @@ test('reviews a schema and opens a local SQL file without sending it over HTTP',
   await expect(page.locator('.popover strong')).toHaveText('reservation_id');
   await expect(page.locator('.column.highlighted .column-label')).toHaveText(['reservation_id']);
   await expect(page.locator('.popover .secondary-name')).toHaveText('宿泊予約ID');
-  await expect(page.locator('.edge-active .edge-label')).toHaveText(['1', '0..N']);
+  await expect(page.locator('.edge-active .edge-label:visible')).toHaveCount(0);
   const [bubble, target] = await Promise.all([
     page.locator('.popover').boundingBox(),
     page.locator('.table-card.boundary').boundingBox(),
@@ -148,6 +148,54 @@ test('applies edited DDL locally and leaves the diagram intact on errors or canc
   expect(requests).toEqual([]);
 });
 
+test('toggles columns for the displayed tables and preserves folded state outside the diagram', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('group', { name: 'サブシステム', exact: true })
+    .getByRole('button', { name: '予約', exact: true }).click();
+  const open = page.getByRole('button', { name: '列をすべて開く', exact: true });
+  const close = page.getByRole('button', { name: '列をすべて閉じる', exact: true });
+  const cards = page.locator('.table-card');
+  const rows = cards.locator('.column');
+  await expect(cards).toHaveCount(3);
+  await expect(close).toHaveText('');
+  await expect(close).toHaveAttribute('title', '列をすべて閉じる');
+  await expect(close.locator('svg.lucide-list-chevrons-down-up')).toBeVisible();
+  await expect(cards.locator('.column-toggle[aria-expanded=true]')).toHaveCount(3);
+  await expect(page.locator('.table-card.boundary .column-label')).toHaveText(['宿泊予約ID']);
+  await page.getByRole('button', { name: '客室名', exact: true }).click();
+  await expect(page.locator('.popover strong')).toHaveText('客室名');
+  await close.press('Enter');
+  await expect(open).toBeFocused();
+  await expect(open).toHaveText('');
+  await expect(open).toHaveAttribute('title', '列をすべて開く');
+  await expect(open.locator('svg.lucide-list-chevrons-up-down')).toBeVisible();
+  await expect(rows).toHaveCount(0);
+  await expect(page.locator('.popover')).toHaveCount(0);
+  await expect(page.locator('.edge-line')).toHaveCount(2);
+
+  // The fourth, out-of-scope table retained its expanded columns. A mixed view opens the rest.
+  await page.getByRole('button', { name: 'すべて', exact: true }).click();
+  await expect(cards).toHaveCount(4);
+  await expect(cards.locator('.column-toggle[aria-expanded=false]')).toHaveCount(3);
+  await expect(rows.locator('.column-label')).toHaveText(['担当者ID', '担当者名']);
+  await open.click();
+  await expect(cards.locator('.column-toggle[aria-expanded=true]')).toHaveCount(4);
+  await expect(rows).toHaveCount(11);
+  await page.getByRole('button', { name: '客室の列を折りたたむ', exact: true }).click();
+  await expect(open).toBeVisible();
+
+  await page.setViewportSize({ width: 360, height: 364 });
+  await expect(page.getByRole('dialog', { name: 'テーブル一覧' })).toBeHidden();
+  await expect(open).toBeInViewport({ ratio: 1 });
+  await expect(open.locator('svg.lucide-list-chevrons-up-down')).toBeVisible();
+  const zoomIn = page.getByRole('button', { name: '拡大', exact: true });
+  expect((await open.boundingBox()).width).toBe((await zoomIn.boundingBox()).width);
+  await open.click();
+  await expect(rows).toHaveCount(11);
+  await close.click();
+  await expect(rows).toHaveCount(0);
+});
+
 test('shows the mobile table menu in a drawer without narrowing the canvas', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 850 });
   await page.goto('/');
@@ -180,19 +228,25 @@ test('shows the mobile table menu in a drawer without narrowing the canvas', asy
   await expect(page.getByRole('button', { name: 'すべて', exact: true })).toHaveAttribute('aria-pressed', 'true');
 });
 
-base('folds subsystem and table lists independently across desktop and mobile', async ({ page }) => {
+base('folds schema, scope and subsystems together while keeping tables and settings independent', async ({ page }) => {
   await page.goto('/');
   const headingButton = name => page.getByRole('heading').getByRole('button', { name, exact: true });
-  const subsystems = headingButton('Subsystems');
+  const scope = headingButton('Diagram scope');
   const tables = headingButton('Tables');
-  await expect(subsystems).toHaveAttribute('aria-expanded', 'true');
+  await expect(scope).toHaveAttribute('aria-expanded', 'true');
   await expect(tables).toHaveAttribute('aria-expanded', 'true');
-  const subsystemPanel = page.locator('#' + await subsystems.getAttribute('aria-controls'));
+  const scopePanel = page.locator('#' + await scope.getAttribute('aria-controls'));
   const tablePanel = page.locator('#' + await tables.getAttribute('aria-controls'));
   const search = tablePanel.getByRole('searchbox');
   const entries = tablePanel.locator('.table-entry');
 
-  const selectedGroup = subsystemPanel.getByRole('button', { name: '滞在サポート', exact: true });
+  const schema = scopePanel.getByRole('combobox', { name: 'Schema', exact: true });
+  const bySubsystem = scopePanel.getByRole('button', { name: 'Subsystem', exact: true });
+  const subsystemList = scopePanel.getByRole('group', { name: 'Subsystem', exact: true });
+  const selectedGroup = subsystemList.getByRole('button', { name: '滞在サポート', exact: true });
+  await expect(scopePanel.getByRole('button', { name: 'All', exact: true })).toBeVisible();
+  await expect(scopePanel.getByRole('button', { expanded: true })).toHaveCount(0);
+  await schema.selectOption('service');
   await selectedGroup.click();
   await search.fill('依頼');
   await expect(entries).toHaveText(['滞在中の依頼']);
@@ -202,9 +256,14 @@ base('folds subsystem and table lists independently across desktop and mobile', 
     tables: Array.from(stage.querySelectorAll('.table-card'), card => [card.dataset.table, card.style.left, card.style.top]),
   }));
   const initialGraph = await positions();
-  await subsystems.press('Enter');
-  await expect(subsystemPanel).toBeHidden();
-  await expect(subsystems).toHaveAttribute('aria-expanded', 'false');
+  await scope.press('Enter');
+  await expect(scopePanel).toBeHidden();
+  await expect(scope).toHaveAttribute('aria-expanded', 'false');
+  await expect(schema).toBeHidden();
+  await expect(bySubsystem).toBeHidden();
+  await expect(subsystemList).toBeHidden();
+  await expect(entries).toHaveText(['滞在中の依頼']);
+  await expect(page.locator('.viewer-settings summary')).toBeVisible();
   await expect(search).toHaveValue('依頼');
   await tables.press('Space');
   await expect(tablePanel).toBeHidden();
@@ -213,30 +272,66 @@ base('folds subsystem and table lists independently across desktop and mobile', 
   await expect(page.locator('.popover strong')).toHaveText('滞在中の依頼');
   expect(await positions()).toEqual(initialGraph);
 
-  await subsystems.click();
+  await scope.click();
+  await expect(schema).toHaveValue('service');
+  await expect(bySubsystem).toHaveAttribute('aria-pressed', 'true');
   await expect(selectedGroup).toHaveAttribute('aria-pressed', 'true');
   await expect(tablePanel).toBeHidden();
   await tables.click();
   await expect(search).toHaveValue('依頼');
   await expect(entries).toHaveAttribute('aria-current', 'true');
 
-  await page.setViewportSize({ width: 390, height: 844 });
+  await page.setViewportSize({ width: 360, height: 364 });
   const open = page.getByRole('button', { name: 'Open table menu' });
   const drawer = page.getByRole('dialog', { name: 'Table list' });
   await open.click();
-  await subsystems.click();
+  await expect(drawer.getByRole('button', { name: 'Diagram scope', exact: true })).toBeInViewport();
+  await scope.click();
   await drawer.getByRole('button', { name: 'Close table menu' }).click();
   await open.click();
-  await expect(subsystemPanel).toBeHidden();
+  await expect(scopePanel).toBeHidden();
   await expect(entries).toBeVisible();
+  const settings = drawer.locator('.viewer-settings summary');
+  await settings.click();
+  await expect(drawer.getByRole('combobox', { name: 'Language' })).toBeVisible();
+  await expect(scopePanel).toBeHidden();
+  await settings.click();
   await tables.click();
   await page.reload();
   await open.click();
-  await expect(subsystems).toHaveAttribute('aria-expanded', 'false');
+  await expect(scope).toHaveAttribute('aria-expanded', 'false');
   await expect(tables).toHaveAttribute('aria-expanded', 'false');
   await tables.click();
   await expect(search).toBeVisible();
-  await expect(subsystemPanel).toBeHidden();
+  await expect(scopePanel).toBeHidden();
+});
+
+base.describe('short touch drawer', () => {
+  base.use({ viewport: { width: 360, height: 364 }, hasTouch: true });
+
+  base('keeps the table list usable alongside many subsystems and open settings', async ({ page }) => {
+    await page.goto('/');
+    const sql = Array.from({ length: 28 }, (_, index) => {
+      const table = `${index % 2 ? 'first_schema' : 'second_schema'}.item_${index}`;
+      return `CREATE TABLE ${table} (id INT); COMMENT ON TABLE ${table} IS '{"subsystem":"Group ${index}"}';`;
+    }).join('\n');
+    await page.locator('input[type=file]').setInputFiles({
+      name: 'groups.sql', mimeType: 'application/sql', buffer: Buffer.from(sql),
+    });
+    await page.getByRole('button', { name: 'Open table menu' }).click();
+    const drawer = page.getByRole('dialog', { name: 'Table list' });
+    await drawer.getByRole('button', { name: 'All', exact: true }).click();
+    const settings = drawer.locator('.viewer-settings summary');
+    await settings.click();
+    await expect(drawer.getByRole('combobox', { name: 'Language' })).toBeVisible();
+    const list = drawer.locator('.table-list');
+    const entry = list.getByRole('button', { name: 'item_27', exact: true });
+    expect((await list.boundingBox()).height).toBeGreaterThanOrEqual((await entry.boundingBox()).height);
+    await drawer.getByRole('searchbox').fill('item_27');
+    await entry.click({ timeout: 5000 });
+    await expect(drawer).toBeHidden();
+    await expect(page.locator('.popover strong')).toHaveText('item_27');
+  });
 });
 
 base('only groups tables by declared subsystem and keeps undeclared FK children unassigned', async ({ page }) => {
@@ -364,8 +459,16 @@ test('embeds the bundled SDK with a host-supplied path and no file picker', asyn
   await page.goto('/');
   await tableSection.click();
   await expect(tableSection).toHaveAttribute('aria-expanded', 'false');
+  // Existing embedded installations may already have folded the old subsystem list.
+  await page.evaluate(() => localStorage.setItem('ddl-review:v1:embedded:settings',
+    JSON.stringify({ locale: 'ja', subsystemListOpen: false })));
   await page.goto('/embedded');
   await expect(tableSection).toHaveAttribute('aria-expanded', 'true');
+  const scopeSection = page.getByRole('button', { name: '表示範囲', exact: true });
+  await expect(scopeSection).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.getByRole('button', { name: 'すべて', exact: true })).toBeHidden();
+  await scopeSection.click();
+  await expect(page.getByRole('button', { name: 'すべて', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'ファイルを開く' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'DDLを表示' })).toHaveCount(0);
   await expect(page.locator('.source-name')).toHaveText('db/schema.sql');
@@ -378,6 +481,10 @@ test('embeds the bundled SDK with a host-supplied path and no file picker', asyn
   await expect(page.getByRole('button', { name: '適用', exact: true })).toHaveCount(0);
   await page.getByRole('button', { name: '閉じる', exact: true }).click();
   await expect(page.locator('.table-title')).toHaveText('entries');
+  await page.getByRole('button', { name: '列をすべて閉じる', exact: true }).click();
+  await expect(page.locator('.table-card .column')).toHaveCount(0);
+  await page.getByRole('button', { name: '列をすべて開く', exact: true }).click();
+  await expect(page.locator('.table-card .column-label')).toHaveText('id');
   await page.getByRole('button', { name: '初期ページに戻る' }).click();
   await expect(page.locator('.table-title')).toHaveCount(0);
 });
@@ -425,8 +532,11 @@ test('lays out coarse tables first and drags cards and the canvas independently'
 test('moves the selected relationship with its table and leaves other relationships intact', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'すべて', exact: true }).click();
+  await page.locator('.viewer-settings summary').click();
+  await page.getByRole('checkbox', { name: '多重度のキャプション', exact: true }).check();
   const edge = page.getByRole('button', { name: / · id → room_id$/ });
   await edge.press('Enter');
+  await expect(edge.locator('.edge-label:visible')).toHaveText(['1', '0..N']);
   const diagram = await page.evaluateHandle(() => {
     const selected = document.querySelector('.edge-active');
     const unrelated = [...document.querySelectorAll('.edge')];
@@ -505,6 +615,7 @@ test('switches UI language from the settings dropdown without changing DDL names
   await expect(language).toBeHidden();
   await settings.click();
   await expect(language).toHaveAccessibleName('言語');
+  await expect(page.getByRole('button', { name: '表示範囲', exact: true })).toBeVisible();
   await expect(language.locator('option')).toHaveText(['日本語', 'English']);
   await expect(language).toHaveValue('ja');
   await expect(language).toHaveCSS('background-color', 'rgb(255, 255, 255)');
@@ -514,9 +625,13 @@ test('switches UI language from the settings dropdown without changing DDL names
   await page.getByRole('button', { name: '予約者名', exact: true }).click();
   await language.selectOption('en');
   await expect(language).toHaveAccessibleName('Language');
+  await expect(page.getByRole('button', { name: 'Diagram scope', exact: true })).toBeVisible();
   await expect(settings).toHaveText('Settings');
   await expect(page.locator('.ddl-review')).toHaveAttribute('lang', 'en');
   await expect(page.getByRole('button', { name: 'Open file' })).toBeVisible();
+  const closeColumns = page.getByRole('button', { name: 'Collapse all columns', exact: true });
+  await expect(closeColumns).toBeVisible();
+  await expect(closeColumns).toHaveAttribute('title', 'Collapse all columns');
   await expect(page.getByRole('group', { name: 'Subsystem', exact: true }).getByRole('button', { pressed: true })).toHaveText('予約');
   await expect(page.locator('.popover strong')).toHaveText('予約者名');
   await expect(page.locator('.popover')).toContainText('Sample');
@@ -528,6 +643,82 @@ test('switches UI language from the settings dropdown without changing DDL names
   await expect(settings).toHaveText('設定');
   await expect(page.getByRole('button', { name: 'ファイルを開く' })).toBeVisible();
   await expect(page.locator('.popover strong')).toHaveText('guest_name');
+});
+
+test('draws cardinalities at both ends and toggles their numeric captions on mobile', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 364 });
+  await page.goto('/');
+  await page.locator('input[type=file]').setInputFiles({
+    name: 'cardinalities.sql', mimeType: 'application/sql',
+    buffer: Buffer.from(`
+      CREATE TABLE parent (id INTEGER PRIMARY KEY);
+      CREATE TABLE detail (parent_id INTEGER NOT NULL REFERENCES parent(id));
+      CREATE TABLE profile (parent_id INTEGER UNIQUE REFERENCES parent(id));
+      CREATE TABLE example (parent_id INTEGER REFERENCES parent(id));
+      CREATE UNIQUE INDEX example_key ON example ((parent_id + 1));
+    `),
+  });
+  const relations = page.locator('.edges [data-edge]');
+  await expect(relations).toHaveCount(3);
+  const expected = [
+    ['parent → detail · id → parent_id', '1', '0..N'],
+    ['parent → profile · id → parent_id', '0..1', '0..1'],
+    ['parent → example · id → parent_id', '0..1', '?'],
+  ];
+  const endpoints = () => relations.evaluateAll(edges => edges.map(edge => {
+    const line = edge.querySelector('.edge-line');
+    const symbols = ['marker-start', 'marker-end'].map(attribute => {
+      const match = line.getAttribute(attribute)?.match(/^url\(#(.+)\)$/);
+      return match && document.getElementById(match[1])?.dataset.multiplicity;
+    });
+    return [edge.getAttribute('aria-label'), ...symbols];
+  }));
+  expect(await endpoints()).toEqual(expected);
+  const marker = multiplicity => page.locator(`.edges marker[data-multiplicity="${multiplicity}"]`);
+  const barCount = glyph => glyph.locator('path').evaluateAll(paths => paths.filter(path => {
+    const box = path.getBBox();
+    return box.width === 0 && box.height > 0;
+  }).length);
+  expect(await barCount(marker('1'))).toBe(2);
+  expect(await barCount(marker('0..1'))).toBe(1);
+  await expect(marker('0..1').locator('circle')).toHaveCount(1);
+  await expect(marker('0..N').locator('circle')).toHaveCount(1);
+  // A vertical slice near the card must cross the upper, middle and lower prongs.
+  const prongs = await marker('0..N').locator('path').evaluate(path => {
+    const { x, y, width, height } = path.getBBox();
+    let strokes = 0;
+    let inside = false;
+    for (let i = -5; i <= 105; i++) {
+      const sample = new DOMPoint(x + 0.8 * width, y + height * i / 100);
+      const hit = path.isPointInStroke(sample);
+      if (hit && !inside) strokes++;
+      inside = hit;
+    }
+    return strokes;
+  });
+  expect(prongs).toBe(3);
+  const uncertain = page.getByRole('button', { name: expected[2][0], exact: true });
+  await expect(uncertain).toHaveAccessibleDescription(/parent.*0件または1件.*example.*判定不能/);
+  await expect(relations.locator('.edge-label:visible')).toHaveCount(0);
+
+  await page.locator('.page-header .menu-toggle').click();
+  const menu = page.getByRole('dialog', { name: 'テーブル一覧' });
+  await menu.locator('.viewer-settings summary').click();
+  const captions = menu.getByRole('checkbox', { name: '多重度のキャプション', exact: true });
+  await expect(captions).not.toBeChecked();
+  await captions.check();
+  await menu.getByRole('button', { name: 'テーブルメニューを閉じる' }).click();
+  for (const [name, start, end] of expected) {
+    const edge = page.getByRole('button', { name, exact: true });
+    await expect(edge.locator('.edge-label:visible')).toHaveText([start, end]);
+  }
+  expect(await endpoints()).toEqual(expected);
+
+  await page.locator('.page-header .menu-toggle').click();
+  await captions.uncheck();
+  await menu.getByRole('button', { name: 'テーブルメニューを閉じる' }).click();
+  await expect(relations.locator('.edge-label:visible')).toHaveCount(0);
+  expect(await endpoints()).toEqual(expected);
 });
 
 test('anchors single-column keys to rows and composite keys to table headers', async ({ page }) => {
@@ -555,31 +746,40 @@ test('anchors single-column keys to rows and composite keys to table headers', a
         entry_id INTEGER,
         FOREIGN KEY (entry_tenant, entry_id) REFERENCES entry(tenant_id, id)
       );
+      COMMENT ON TABLE note IS '短い説明';
     `),
   });
   await expect(page.locator('.table-card')).toHaveCount(3);
+  await expect(page.locator('.table-summary').getByText('短い説明')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'noteの概要を展開する' })).toHaveCount(0);
   const card = page.locator('.table-card').filter({ has: page.getByRole('button', { name: 'category', exact: true }) });
   const summary = card.getByRole('button', { name: 'categoryの概要を展開する' });
-  await expect(summary.locator('.summary-caption')).toHaveText('概要');
-  await expect(summary.locator('.summary-text')).toHaveCSS('-webkit-line-clamp', '2');
+  const summaryText = '文書や備品を分類します。親カテゴリを設定すると、分類を階層で管理できます。親カテゴリが空欄の項目は最上位の分類として表示されます。';
+  await expect(summary).toHaveText(summaryText);
+  await expect(summary.locator('.summary-text')).toBeVisible();
+  const visibleLines = text => text.evaluate(node => node.clientHeight / parseFloat(getComputedStyle(node).lineHeight));
+  expect(await visibleLines(summary.locator('.summary-text'))).toBe(1);
   await expect(card).not.toContainText('Example category');
   const row = card.locator('.column[title=id]');
   const before = (await row.boundingBox()).y;
   await summary.click();
   const expanded = card.getByRole('button', { name: 'categoryの概要を折りたたむ' });
   await expect(expanded).toBeFocused();
+  await expect(expanded).toHaveText(summaryText);
   await expect(expanded).toHaveAttribute('aria-expanded', 'true');
-  await expect(expanded.locator('.summary-text')).toHaveCSS('-webkit-line-clamp', 'none');
+  expect(await visibleLines(expanded.locator('.summary-text'))).toBeGreaterThan(1);
+  expect(await expanded.locator('.summary-text').evaluate(node => node.clientHeight === node.scrollHeight)).toBe(true);
   expect((await row.boundingBox()).y).toBeGreaterThan(before);
   await expanded.click();
   await expect(summary).toHaveAttribute('aria-expanded', 'false');
+  expect(await visibleLines(summary.locator('.summary-text'))).toBe(1);
   expect((await row.boundingBox()).y).toBeCloseTo(before, 0);
   await card.getByRole('button', { name: 'category', exact: true }).click();
   await expect(page.locator('.popover .sample-block li')).toHaveText(['Example category', 'Another category']);
   await page.getByRole('button', { name: '説明を閉じる' }).click();
   const graph = await page.evaluate(() => {
     const transform = document.querySelector('.graph-stage').getBoundingClientRect();
-    const edges = [...document.querySelectorAll('.edges g')];
+    const edges = [...document.querySelectorAll('.edges [data-edge]')];
     return edges.map(edge => {
       const title = edge.getAttribute('aria-label').split(' · ')[1].replaceAll(', ', '\n');
       const table = title.startsWith('id ') ? 'category' : 'entry';
@@ -600,11 +800,10 @@ test('anchors single-column keys to rows and composite keys to table headers', a
         endX: path.getPointAtLength(path.getTotalLength()).x,
         beforeEnd: path.getPointAtLength(path.getTotalLength() - 5).y,
         crest: path.getBBox().y,
-        arrow: path.hasAttribute('marker-end'),
       }));
       const header = card.querySelector('header').getBoundingClientRect();
       const headerY = (header.top + header.height / 2 - transform.top) / (card.getBoundingClientRect().width / card.offsetWidth);
-      return { title, rows, top, left, right, headerY, paths, labels: edge.querySelectorAll('.edge-label').length };
+      return { title, rows, top, left, right, headerY, paths };
     });
   });
   const single = graph.find(edge => edge.title === 'id → parent_id');
@@ -634,8 +833,6 @@ test('anchors single-column keys to rows and composite keys to table headers', a
   expect(composite.paths).toHaveLength(1);
   expect(composite.paths[0].start).toBeCloseTo(composite.headerY - 1, 0);
   expect(composite.paths[0].end).toBeCloseTo(composite.top, 0);
-  expect(composite.paths[0].arrow).toBe(true);
-  expect(composite.labels).toBe(2);
 
   const crossTable = graph.find(edge => edge.title === 'tenant_id → entry_tenant\nid → entry_id');
   expect(crossTable.paths).toHaveLength(1);
@@ -688,31 +885,37 @@ test('anchors single-column keys to rows and composite keys to table headers', a
   expect(await controls.evaluate(nodes => nodes.every(node => node.isConnected))).toBe(true);
   await controls.dispose();
 
-  // A header loop should follow three quarters of a circle before entering the card.
-  async function expectCircularHeaderLoop(relation) {
+  // Sample the rendered curve backwards from its top-entry tangent, including loops with a long source lead.
+  async function expectThreeQuarterCircle(relation) {
     const error = await relation.locator('.edge-line').evaluate(path => {
-      const start = path.getPointAtLength(0);
-      const radius = path.getBBox().width / 2;
-      const centerY = start.y - radius;
+      const length = path.getTotalLength();
+      const end = path.getPointAtLength(length);
+      const box = path.getBBox();
+      const radius = (box.x + box.width - end.x) / 2;
+      const centerX = end.x + radius;
+      const centerY = box.y + radius;
+      const arcEnd = length - (end.y - centerY);
       let maxError = 0;
-      for (let degrees = 45; degrees <= 270; degrees += 45) {
+      for (let degrees = 0; degrees <= 270; degrees += 30) {
         const angle = degrees * Math.PI / 180;
-        const point = path.getPointAtLength(radius * angle);
-        const expectedX = start.x + radius * Math.sin(angle);
-        const expectedY = centerY + radius * Math.cos(angle);
+        const point = path.getPointAtLength(arcEnd - radius * angle);
+        const expectedX = centerX - radius * Math.cos(angle);
+        const expectedY = centerY - radius * Math.sin(angle);
         maxError = Math.max(maxError, Math.hypot(point.x - expectedX, point.y - expectedY));
       }
       return maxError;
     });
     expect(error).toBeLessThan(0.5);
   }
-  await expectCircularHeaderLoop(selfRelation);
+  const categoryRelation = page.getByRole('button', { name: /^category → category · / });
+  await expectThreeQuarterCircle(categoryRelation);
+  await expectThreeQuarterCircle(selfRelation);
   await card.getByRole('button', { name: 'categoryの列を折りたたむ' }).click();
-  await expectCircularHeaderLoop(page.getByRole('button', { name: /^category → category · / }));
+  await expectThreeQuarterCircle(categoryRelation);
   await page.getByRole('button', { name: 'entryの列を折りたたむ' }).click();
-  await expect(selfRelation.locator('.edge-line')).toHaveCount(1);
+  await expectThreeQuarterCircle(selfRelation);
   await page.getByRole('button', { name: 'entryの列を展開する' }).click();
-  await expect(selfRelation.locator('.edge-line')).toHaveCount(1);
+  await expectThreeQuarterCircle(selfRelation);
 });
 
 test('filters the table list and diagram by schema alongside subsystem and name', async ({ page }) => {
@@ -776,6 +979,11 @@ base('defaults to English and restores settings and dragged tables in a reopened
   await expect(language).toHaveValue('en');
   await page.getByRole('button', { name: 'Physical name', exact: true }).click();
   await page.getByRole('checkbox', { name: 'References outside scope' }).uncheck();
+  const captions = page.getByRole('checkbox', { name: 'Cardinality captions', exact: true });
+  await expect(captions).not.toBeChecked();
+  await expect(page.locator('.edge-label:visible')).toHaveCount(0);
+  await captions.check();
+  await expect(page.locator('.edge-label:visible')).toHaveText(['1', '0..N']);
   await language.selectOption('ja');
 
   const card = p => p.locator('.table-card').filter({ has: p.getByRole('button', { name: 'rooms', exact: true }) });
@@ -801,9 +1009,16 @@ base('defaults to English and restores settings and dragged tables in a reopened
     await expect(restored.getByRole('combobox', { name: '言語' })).toHaveValue('ja');
     await expect(restored.getByRole('button', { name: '物理名', exact: true })).toHaveAttribute('aria-pressed', 'true');
     await expect(restored.getByRole('checkbox', { name: '範囲外の参照先' })).not.toBeChecked();
+    const restoredCaptions = restored.getByRole('checkbox', { name: '多重度のキャプション', exact: true });
+    await expect(restoredCaptions).toBeChecked();
+    await expect(restored.locator('.edge-label:visible')).toHaveText(['1', '0..N']);
+    await restoredCaptions.uncheck();
     await restored.getByRole('button', { name: 'テーブル配置を初期化' }).click();
     expect(await position(restored)).toEqual(before);
     await restored.reload();
+    await expect(restored.locator('.edge-label:visible')).toHaveCount(0);
+    await restored.locator('.viewer-settings summary').click();
+    await expect(restoredCaptions).not.toBeChecked();
     expect(await position(restored)).toEqual(before);
     await expect(restored.getByRole('button', { name: 'テーブル配置を初期化' })).toBeDisabled();
   } finally {
@@ -849,4 +1064,47 @@ test('keeps the same table in independent positions by subsystem across reloads'
   await expect(reset).toBeDisabled();
   await group.getByRole('button', { name: '予約', exact: true }).click();
   expect(await position()).toEqual(first);
+});
+
+test('reports physical selections and reveals the same element from saved evidence', async ({ page }) => {
+  const { fileURLToPath } = await import('node:url');
+  await page.route('**/evidence-test', route => route.fulfill({ contentType: 'text/html',
+    body: '<div id="sdk" style="height:600px"></div><link rel="stylesheet" href="/sdk.css"><script type="module" src="/host.js"></script>',
+  }));
+  await page.route('**/host.js', route => route.fulfill({ contentType: 'application/javascript', body: `
+    import { createDdlReviewViewer } from '/sdk.js';
+    window.events = [];
+    window.viewer = createDdlReviewViewer(document.querySelector('#sdk'), {
+      embedded: true, onSelectionChange(ref) { events.push(ref); }
+    });
+    viewer.setDDL({sql:
+      "CREATE TABLE domains.customer (id INTEGER PRIMARY KEY); " +
+      "CREATE TABLE sales.orders (customer_id INTEGER REFERENCES domains.customer(id));"});
+  ` }));
+  for (const [url, file] of [['sdk.js', 'index.js'], ['sdk.css', 'style.css']]) {
+    await page.route('**/' + url, route => route.fulfill({ path: fileURLToPath(new URL('../dist-sdk/' + file, import.meta.url)) }));
+  }
+  await page.goto('/evidence-test');
+  await page.locator('.table-title', { hasText: 'orders' }).click();
+  expect(await page.evaluate(() => events.at(-1))).toEqual({ type: 'table', table: 'sales.orders' });
+  await page.locator('.column', { hasText: 'customer_id' }).click();
+  const column = await page.evaluate(() => events.at(-1));
+  expect(column).toEqual({ type: 'column', table: 'sales.orders', column: 'customer_id' });
+  await page.locator('[data-edge]').press('Enter');
+  const edge = await page.evaluate(() => events.at(-1));
+  expect(edge).toEqual({ type: 'foreignKey', table: 'sales.orders', columns: ['customer_id'],
+    targetTable: 'domains.customer', targetColumns: ['id'] });
+  await page.locator('select[id$="-schema"]').selectOption('domains');
+  expect(await page.evaluate(() => events.at(-1))).toBeNull();
+  expect(await page.evaluate(ref => viewer.highlightEvidence(ref), edge)).toBe(true);
+  await expect(page.locator('[data-edge][aria-pressed=true]')).toHaveCount(1);
+  expect(await page.evaluate(ref => viewer.highlightEvidence(ref), edge)).toBe(true);
+  await expect(page.locator('[data-edge][aria-pressed=true]')).toHaveCount(1);
+  await page.getByRole('button', { name: 'ordersの列を折りたたむ' }).click();
+  expect(await page.evaluate(ref => viewer.highlightEvidence(ref), column)).toBe(true);
+  await expect(page.locator('.column.highlighted')).toHaveText(/customer_id/);
+  await page.evaluate(() => viewer.setDDL({ sql: 'CREATE TABLE sales.orders (id int);' }));
+  expect(await page.evaluate(ref => viewer.highlightEvidence(ref), edge)).toBe(false);
+  expect(await page.evaluate(ref => viewer.highlightEvidence(ref), column)).toBe(false);
+  expect(await page.evaluate(() => events.at(-1))).toBeNull();
 });
