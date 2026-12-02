@@ -14,33 +14,6 @@ Open a UTF-8 SQL file or edit the current SQL with **Show DDL** and **Apply**. T
 - The interface starts in English. The browser remembers your interface language, displayed name style, whether to show references outside the current scope, and desktop menu visibility.
 - Reopen the same DDL snapshot in the same browser to restore dragged table positions. Each subsystem, schema filter, and **All** view has its own layout. **Reset table layout**, next to the zoom controls, restores automatic placement for the current view. The browser stores coordinates and a snapshot fingerprint. Open the SQL file again to use its saved layout.
 
-### Review subsystem suggestions
-
-The table menu lists the subsystems declared in the DDL. Turn on **Subsystem proposals** above the list to see the proposed subsystems. Select a subsystem to see its tables, then select a table header to inspect the evidence. The preview is read-only. [Open the split, move, and merge example](https://mk3008.github.io/ddl-review-sdk/?example=proposals).
-
-| Badge | What to look for in the example |
-| --- | --- |
-| New | Sales (販売) splits into Orders (受注) and Invoices (請求). Both proposed subsystems are new. |
-| Changed | Receiving (入荷) gains the receipt lines from Stock (在庫), so both are marked. Shipping (出荷) absorbs the Shipping details subsystem (出荷明細管理) and is also marked. |
-| Unchanged | Products (商品) keeps the same tables. |
-
-### Review subsystem proposals from the command line
-
-From a checkout with Node.js 24 or later, run the bundled Sales example:
-
-```sh
-npm ci
-npm exec --offline -- ddl-review propose src/subsystem-split-example.sql
-```
-
-Replace the example path with your schema file. The CLI uses the same proposal rules as the viewer and leaves the DDL unchanged. Add `--json` to get each proposed group's status and tables, plus the current and proposed membership and supporting foreign keys for each table. The CLI writes diagnostics to standard error.
-
-For a SQLite or D1 schema, you can also read DDL from standard input:
-
-```sh
-npm exec --offline -- ddl-review propose - --dialect sqlite --json < schema.sql
-```
-
 ## DDL comments
 
 ```sql
@@ -78,8 +51,6 @@ viewer.setDDL({ sql: ddlText, sourceName: fileName, dialect: 'sqlite' });
 ```
 
 Set `dialect: 'sqlite'` for SQLite/D1 snapshots. Embedded mode fills the host container and hides the file picker and editor by default. Use `openFile` and `editDDL` to control those features, `onClose` to provide a return action, and `--ddl-header-background` and `--ddl-header-color` to theme the header. Call `viewer.destroy()` when removing the view.
-
-**Subsystem proposals** starts off. Pass `subsystemSuggestions: true` to `createDdlReviewViewer` to open each snapshot with its proposed subsystems visible.
 
 ## Development
 

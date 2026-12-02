@@ -1,6 +1,6 @@
 {
   "name": "ddl-review-sdk",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "private": true,
   "type": "module",
   "description": "Embeddable PostgreSQL DDL review viewer",
@@ -12,13 +12,7 @@
     "./style.css": "./dist-sdk/style.css"
   },
   "files": [
-    "dist-sdk",
-    "bin/ddl-review.js",
-    "src/membership-worlds.js",
-    "src/messages.js",
-    "src/proposal-details.js",
-    "src/schema.js",
-    "src/subsystem-proposals.js"
+    "dist-sdk"
   ],
   "scripts": {
     "dev": "vite",
@@ -40,8 +34,5 @@
     "@playwright/test": "1.65.1",
     "vite": "8.4.0"
   },
-  "license": "MIT",
-  "bin": {
-    "ddl-review": "bin/ddl-review.js"
-  }
+  "license": "MIT"
 }

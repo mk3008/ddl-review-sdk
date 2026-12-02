@@ -6,7 +6,7 @@
   --blue-emphasis: #45678e;
   --blue-outline: #7893b0;
   --blue-soft: #edf2f8;
-  --proposal-crossing: #826343;
+  --subsystem-crossing: #826343;
   --header-height: 44px;
   --panel: #f4f7fc;
   color: var(--ink);
@@ -158,13 +158,12 @@
 .ddl-review .graph-canvas.dragging, .ddl-review .graph-canvas.dragging * { cursor: grabbing; }
 .ddl-review .graph-stage { position: absolute; inset: 0 auto auto 0; transform-origin: 0 0; }
 .ddl-review .empty { width: max-content; max-width: min(78vw, 410px); margin: 23px; color: var(--muted); }
-.ddl-review .empty-membership { position: absolute; inset: 20px 16px auto; text-align: center; pointer-events: none; }
 .ddl-review .edges { position: absolute; inset: 0 auto auto 0; overflow: visible; pointer-events: none; }
 .ddl-review .edge-hit { fill: none; stroke: transparent; stroke-width: 28px; vector-effect: non-scaling-stroke; pointer-events: stroke; cursor: pointer; }
 .ddl-review .edge-label { pointer-events: visiblePainted; cursor: pointer; }
 .ddl-review .edge-muted { opacity: .25; }
 .ddl-review .edges [data-edge]:focus { outline: none; }
-.ddl-review .edge-line { stroke: var(--proposal-line, #7187aa); fill: none; stroke-width: var(--proposal-weight, 1.5px); }
+.ddl-review .edge-line { stroke: var(--subsystem-line, #7187aa); fill: none; stroke-width: var(--subsystem-weight, 1.5px); }
 .ddl-review .edge-active .edge-line,
 .ddl-review .edges [data-edge]:focus-visible .edge-line { stroke: var(--blue-emphasis); stroke-width: 2.7px; }
 .ddl-review .edge-line.dashed { stroke-dasharray: 6 4; }
@@ -414,42 +413,6 @@
 
 .ddl-review .menu-toggle { flex: none; }
 
-.ddl-review .proposal-switch {
-  display: flex;
-  flex: none;
-  justify-content: space-between;
-  align-items: center;
-  gap: 8px;
-  margin: 8px 0 5px;
-  padding: 4px 3px;
-  border-color: transparent;
-  background: transparent;
-  font-size: 12px;
-  font-weight: 650;
-}
-.ddl-review .proposal-switch:hover { background: var(--blue-soft); }
-.ddl-review .switch-track {
-  display: flex;
-  align-items: center;
-  width: 29px;
-  height: 17px;
-  padding: 1px;
-  border: 1px solid #697d92;
-  border-radius: 12px;
-  background: #718397;
-}
-.ddl-review .switch-track::after {
-  content: '';
-  width: 13px;
-  height: 13px;
-  border-radius: 50%;
-  background: white;
-}
-.ddl-review .proposal-switch[aria-checked="true"] .switch-track {
-  justify-content: flex-end;
-  border-color: var(--blue);
-  background: var(--blue);
-}
 .ddl-review .subsystem-filter { display: flex; flex: none; flex-direction: column; }
 .ddl-review .sidebar:has(> .table-panel[hidden]) .subsystem-filter { flex-shrink: 1; min-height: 0; }
 .ddl-review .sidebar:has(> .table-panel[hidden]) .subsystem-list { max-height: none; }
@@ -480,18 +443,7 @@
   font-weight: 650;
 }
 .ddl-review .subsystem-name { min-width: 0; overflow-wrap: anywhere; }
-.ddl-review .subsystem-status {
-  flex: none;
-  border-radius: 4px;
-  padding: 1px 5px;
-  color: #526073;
-  background: #eef1f4;
-  font-weight: 600;
-  font-size: 10px;
-}
-.ddl-review .subsystem-status[data-status=new] { color: #2d6656; background: #e5f1eb; }
-.ddl-review .subsystem-status[data-status=changed] { color: #765729; background: #f5ecdb; }
-.ddl-review .proposal-legend {
+.ddl-review .subsystem-legend {
   position: absolute;
   right: 12px;
   bottom: 64px;
@@ -507,30 +459,17 @@
   pointer-events: none;
   font-size: 11px;
 }
-.ddl-review .proposal-legend [data-kind] { display: inline-flex; align-items: center; gap: 4px; }
-.ddl-review .proposal-legend [data-kind]::before { content: ''; width: 17px; border-top: 2px solid var(--blue-emphasis); }
-.ddl-review .proposal-legend [data-kind="crossing"]::before { border-top: 2px dashed var(--proposal-crossing); }
-.ddl-review [data-proposal-table="member"]:not(.active) { border-color: var(--blue-emphasis); }
-.ddl-review [data-proposal-table="member"] > header { background: #dce8f4; }
-.ddl-review [data-proposal-table="adjacent"] > header { background: #f5f1ec; }
+.ddl-review .subsystem-legend [data-kind] { display: inline-flex; align-items: center; gap: 4px; }
+.ddl-review .subsystem-legend [data-kind]::before { content: ''; width: 17px; border-top: 2px solid var(--blue-emphasis); }
+.ddl-review .subsystem-legend [data-kind="crossing"]::before { border-top: 2px dashed var(--subsystem-crossing); }
 .ddl-review .membership-tag { color: var(--muted); background: white; }
-.ddl-review .membership-split { color: #365273; background: #dee8f2; }
-.ddl-review .membership-added { color: var(--blue); background: #dae8f5; }
-.ddl-review .membership-added::before { content: '+'; margin-inline-end: 2px; }
-.ddl-review [data-proposal-edge="internal"] { --proposal-line: var(--blue-emphasis); --proposal-weight: 2px; }
-.ddl-review [data-proposal-edge="crossing"] { --proposal-line: var(--proposal-crossing); --proposal-weight: 2px; }
-.ddl-review [data-proposal-edge="crossing"] .edge-line { stroke-dasharray: 6 4; }
-.ddl-review [data-proposal-edge="context"]:not(.edge-active, .edge-muted, :focus-visible) { opacity: .5; }
-.ddl-review .edges:has([data-proposal-edge]) marker path { fill: context-stroke; }
-.ddl-review .proposal-evidence { margin-top: 8px; padding-top: 7px; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
-.ddl-review .proposal-evidence p { margin-top: 3px; }
-.ddl-review .proposal-evidence h3 { margin: 0; font-size: 12px; }
-.ddl-review .proposal-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.ddl-review .proposal-evidence ul { margin: 5px 0 0; padding-inline-start: 16px; }
-.ddl-review .proposal-evidence li + li { margin-top: 3px; }
+.ddl-review [data-subsystem-edge="internal"] { --subsystem-line: var(--blue-emphasis); --subsystem-weight: 2px; }
+.ddl-review [data-subsystem-edge="crossing"] { --subsystem-line: var(--subsystem-crossing); --subsystem-weight: 2px; }
+.ddl-review [data-subsystem-edge="crossing"] .edge-line { stroke-dasharray: 6 4; }
+.ddl-review [data-subsystem-edge="context"]:not(.edge-active, .edge-muted, :focus-visible) { opacity: .5; }
+.ddl-review .edges:has([data-subsystem-edge]) marker path { fill: context-stroke; }
 @media (pointer: coarse) {
   .ddl-review .list-toggle { min-height: 36px; }
-  .ddl-review .proposal-switch { min-height: 44px; }
   .ddl-review .subsystem-row { min-height: 36px; }
 }
 

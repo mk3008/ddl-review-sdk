@@ -1,5 +1,6 @@
 import { expect, test as base } from '@playwright/test';
 import metadata from '../package.json' with { type: 'json' };
+import { diagramKey } from '../src/preferences.js';
 
 const viewerTitle = `DDL Review v${metadata.version}`;
 
@@ -177,6 +178,99 @@ test('shows the mobile table menu in a drawer without narrowing the canvas', asy
   await expect(menu).toHaveAttribute('aria-expanded', 'true');
   await expect(page.getByRole('complementary', { name: 'テーブル一覧' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'すべて', exact: true })).toHaveAttribute('aria-pressed', 'true');
+});
+
+base('folds subsystem and table lists independently across desktop and mobile', async ({ page }) => {
+  await page.goto('/');
+  const headingButton = name => page.getByRole('heading').getByRole('button', { name, exact: true });
+  const subsystems = headingButton('Subsystems');
+  const tables = headingButton('Tables');
+  await expect(subsystems).toHaveAttribute('aria-expanded', 'true');
+  await expect(tables).toHaveAttribute('aria-expanded', 'true');
+  const subsystemPanel = page.locator('#' + await subsystems.getAttribute('aria-controls'));
+  const tablePanel = page.locator('#' + await tables.getAttribute('aria-controls'));
+  const search = tablePanel.getByRole('searchbox');
+  const entries = tablePanel.locator('.table-entry');
+
+  const selectedGroup = subsystemPanel.getByRole('button', { name: '滞在サポート', exact: true });
+  await selectedGroup.click();
+  await search.fill('依頼');
+  await expect(entries).toHaveText(['滞在中の依頼']);
+  await entries.click();
+  const positions = () => page.locator('.graph-stage').evaluate(stage => ({
+    transform: stage.style.transform,
+    tables: Array.from(stage.querySelectorAll('.table-card'), card => [card.dataset.table, card.style.left, card.style.top]),
+  }));
+  const initialGraph = await positions();
+  await subsystems.press('Enter');
+  await expect(subsystemPanel).toBeHidden();
+  await expect(subsystems).toHaveAttribute('aria-expanded', 'false');
+  await expect(search).toHaveValue('依頼');
+  await tables.press('Space');
+  await expect(tablePanel).toBeHidden();
+  await expect(tables).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.getByRole('searchbox')).toHaveCount(0);
+  await expect(page.locator('.popover strong')).toHaveText('滞在中の依頼');
+  expect(await positions()).toEqual(initialGraph);
+
+  await subsystems.click();
+  await expect(selectedGroup).toHaveAttribute('aria-pressed', 'true');
+  await expect(tablePanel).toBeHidden();
+  await tables.click();
+  await expect(search).toHaveValue('依頼');
+  await expect(entries).toHaveAttribute('aria-current', 'true');
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  const open = page.getByRole('button', { name: 'Open table menu' });
+  const drawer = page.getByRole('dialog', { name: 'Table list' });
+  await open.click();
+  await subsystems.click();
+  await drawer.getByRole('button', { name: 'Close table menu' }).click();
+  await open.click();
+  await expect(subsystemPanel).toBeHidden();
+  await expect(entries).toBeVisible();
+  await tables.click();
+  await page.reload();
+  await open.click();
+  await expect(subsystems).toHaveAttribute('aria-expanded', 'false');
+  await expect(tables).toHaveAttribute('aria-expanded', 'false');
+  await tables.click();
+  await expect(search).toBeVisible();
+  await expect(subsystemPanel).toBeHidden();
+});
+
+base('only groups tables by declared subsystem and keeps undeclared FK children unassigned', async ({ page }) => {
+  const sql = `
+    CREATE TABLE parent (id integer PRIMARY KEY);
+    COMMENT ON TABLE parent IS '{"subsystem":"pending"}';
+    CREATE TABLE item (parent_id integer REFERENCES parent(id), line_no integer, PRIMARY KEY(parent_id, line_no));
+  `;
+  await page.goto('/');
+  // Existing declared-subsystem placements are keyed by the unprefixed subsystem name.
+  const scope = diagramKey(JSON.stringify(['', 'group', 'pending']), 'scope');
+  const key = `ddl-review:v1:standalone:layout:${diagramKey(sql)}:${scope}`;
+  await page.evaluate(key => localStorage.setItem(key, JSON.stringify([[0, 190, 120]])), key);
+  await page.locator('input[type=file]').setInputFiles({
+    name: 'groups.sql', mimeType: 'application/sql', buffer: Buffer.from(sql),
+  });
+  const group = page.getByRole('group', { name: 'Subsystem', exact: true });
+  const list = page.locator('.table-entry');
+  await expect(group.getByRole('button')).toHaveCount(2);
+  await expect(group.getByRole('button', { name: 'pending', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(list).toHaveText(['parent']);
+  const parentCard = page.locator('.table-card').filter({ has: page.getByRole('button', { name: 'parent', exact: true }) });
+  await expect(parentCard).toHaveCSS('left', '190px');
+  await expect(parentCard).toHaveCSS('top', '120px');
+  await expect(page.getByRole('switch', { name: 'Subsystem proposals' })).toHaveCount(0);
+
+  await group.getByRole('button', { name: 'Unassigned', exact: true }).click();
+  await expect(list).toHaveText(['item']);
+  await page.getByRole('button', { name: 'All', exact: true }).click();
+  await expect(list).toHaveText(['parent', 'item']);
+  for (const [name, membership] of [['parent', 'pending'], ['item', 'Unassigned']]) {
+    const card = page.locator('.table-card').filter({ has: page.getByRole('button', { name, exact: true }) });
+    await expect(card.locator('.membership-tag')).toHaveText(membership);
+  }
 });
 
 test('toggles the desktop menu and remembers its state across viewport changes', async ({ page }) => {
