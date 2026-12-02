@@ -229,7 +229,7 @@ export function createDdlReviewViewer(root, {
   );
   const zoomValue = label(element('span', { class: 'muted' }), 'zoom');
   const reset = iconAction(icons.rotateCcw, 'resetLayout', resetLayout, { disabled: '' });
-  const toggleColumns = element('button', { type: 'button', 'aria-controls': stage.id });
+  const toggleColumns = element('button', { type: 'button', class: 'icon-button', 'aria-controls': stage.id });
   const zoomBar = element('div', { class: 'zoom-bar' },
     iconAction(icons.minus, 'zoomOut', () => zoomBy(1 / 1.2)),
     zoomValue,
@@ -583,7 +583,8 @@ export function createDdlReviewViewer(root, {
     const columnTables = [...cards.values()].filter(card => card.table.columns.size);
     const expand = columnTables.some(card => folded.has(card.table.id));
     toggleColumns.disabled = !columnTables.length;
-    toggleColumns.textContent = t(expand ? 'expandAllColumns' : 'collapseAllColumns');
+    labelIconButton(toggleColumns, t(expand ? 'expandAllColumns' : 'collapseAllColumns'));
+    toggleColumns.replaceChildren(glyph(expand ? icons.listChevronsUpDown : icons.listChevronsDownUp));
     toggleColumns.onclick = () => {
       for (const { table } of columnTables) {
         if (expand) folded.delete(table.id);
