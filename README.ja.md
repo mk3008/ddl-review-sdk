@@ -54,6 +54,29 @@ SQLite/D1の適用後DDLを渡す場合は、`setDDL` の入力に `dialect: 'sq
 
 `onSelectionChange(ref)` で選択中の表・列・外部キーの物理名を受け取れます。解除時は `null` が渡ります。履歴に残す場合はDDLの版と一緒に保存してください。`viewer.highlightEvidence(ref)` は対象を表示して強調し、対応する要素を一意に特定できない場合は `false` を返します。`parseSchema(sql, { dialect })` で同じ表・外部キー・診断・出典SQLを図の作成前に取得できます。`readTableReferences(sql)` は一つのSELECT文とそのサブクエリが参照する物理表の名前を返します。
 
+## 独自の画面にER図を描画する
+
+`ddl-review-sdk/engine` は、表・列・外部キーの解析結果と描画用の座標を返します。Node.jsとブラウザで使えます。単体ビューアーも同じ計算結果を使います。
+
+```js
+import { parseSchema, layoutDiagram } from 'ddl-review-sdk/engine';
+
+const schema = parseSchema(sql, { dialect: 'sqlite' });
+const diagram = layoutDiagram(schema);
+for (const table of schema.tables.values()) {
+  const { x, y, width, height } = diagram.nodes.get(table.id);
+  // ホストの描画処理に表と座標を渡す
+}
+for (const edge of schema.edges) {
+  const { d, labels } = diagram.route(edge.id);
+  // dは参照先から参照元へのSVGパス、labelsはその順の両端のラベル座標
+}
+```
+
+`cards` に表IDをキーとするMapを渡すと、表示する表、列の順序、概要の実測高を指定できます。列を折りたたむ場合は `columns: []` を渡します。`positions` で座標を復元し、ドラッグ時は `moveTable` で座標を更新して `route` で関係線を引き直せます。物理名による選択の保存と復元には `describeSelection` と `resolveEvidence` を使います。
+
+ブラウザから直接読み込む場合は、固定コミットでビルドした `dist-sdk/engine.js` と `dist-sdk/THIRD-PARTY-NOTICES.txt` をコピーしてください。
+
 ## 開発
 
 Node.js 24以降を使用します。

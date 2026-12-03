@@ -1,7 +1,5 @@
-import { parseSchema } from './schema.js';
-import { describeSelection, resolveEvidence } from './evidence.js';
-export { parseSchema, readTableReferences } from './schema.js';
-import { arrange, cardMetrics, cardWidth, connectionPath, selfLoopHeadroom } from './layout.js';
+import { parseSchema, describeSelection, resolveEvidence, layoutDiagram } from './engine.js';
+export { parseSchema, readTableReferences } from './engine.js';
 import { icons } from './icons.js';
 import { version } from '../package.json';
 import { readSaved, writeSaved, diagramKey } from './preferences.js';
@@ -598,17 +596,13 @@ export function createDdlReviewViewer(root, {
       render();
     };
     measureSummaries();
-    for (const card of cards.values()) card.metrics = cardMetrics(card);
     if (selected && (!cards.has(selected.id) || (selected.column !== undefined &&
         !cards.get(selected.id).columns.includes(selected.column)))) selected = null;
     visibleEdges = model.edges.filter(edge =>
       cards.has(edge.from) && cards.has(edge.to) && (base.has(edge.from) || base.has(edge.to)),
     );
     if (!visibleEdges.some(edge => edge.id === selectedEdge)) selectedEdge = null;
-    layout = arrange(cards, visibleEdges);
-    for (const [id, position] of placements) {
-      if (layout.nodes.has(id)) layout.nodes.set(id, { ...position });
-    }
+    layout = layoutDiagram(model, { cards, edgeIds: new Set(visibleEdges.map(edge => edge.id)), positions: placements });
     if (fitToView) calculateFit(0.75);
     refreshGraph();
     applyView();
@@ -644,7 +638,7 @@ export function createDdlReviewViewer(root, {
   }
 
   function positionEdge(edge, group) {
-    const route = connectionPath(edge, layout, cards);
+    const route = layout.route(edge.id);
     const [line, hit, ...labels] = group.children;
     line.setAttribute('d', route.d);
     hit.setAttribute('d', route.d);
@@ -740,7 +734,7 @@ export function createDdlReviewViewer(root, {
       const node = element('article', { class: `table-card${card.external ? ' boundary' : ''}${active ? ' active' : ''}`, 'data-table': id });
       const position = layout.nodes.get(id);
       // Offscreen cards reserve their measured content height, including when folded.
-      node.style.containIntrinsicHeight = (card.metrics.height - 2) + 'px';
+      node.style.containIntrinsicHeight = (position.height - 2) + 'px';
       node.style.left = position.x + 'px';
       node.style.top = position.y + 'px';
       const name = display(table);
@@ -1120,11 +1114,11 @@ export function createDdlReviewViewer(root, {
     if (!layout?.nodes.size) return;
     const nodes = [...layout.nodes.entries()];
     const left = Math.min(...nodes.map(([, node]) => node.x)) - 52;
-    const top = Math.min(...nodes.map(([id, node]) => node.y - selfLoopHeadroom(layout.loopSpace, id))) - 38;
-    const right = Math.max(...nodes.map(([id, node]) =>
-      node.x + cardWidth + Math.max(52, (layout.loopSpace.get(id) ?? 0) + 8),
+    const top = Math.min(...nodes.map(([, node]) => node.y - node.loopHeadroom)) - 38;
+    const right = Math.max(...nodes.map(([, node]) =>
+      node.x + node.width + Math.max(52, node.loopSpace + 8),
     ));
-    const bottom = Math.max(...nodes.map(([id, node]) => node.y + cards.get(id).metrics.height)) + 38;
+    const bottom = Math.max(...nodes.map(([, node]) => node.y + node.height)) + 38;
     const width = canvas.clientWidth;
     const height = canvas.clientHeight;
     zoom = Math.max(minimum, Math.min(1, (width - 14) / (right - left), (height - 55) / (bottom - top)));
@@ -1137,8 +1131,8 @@ export function createDdlReviewViewer(root, {
         const a = best[1], b = entry[1];
         return b.x < a.x || (b.x === a.x && b.y < a.y) ? entry : best;
       });
-      const [id, node] = first;
-      pan.y = (38 + selfLoopHeadroom(layout.loopSpace, id) - node.y) * zoom;
+      const [, node] = first;
+      pan.y = (38 + node.loopHeadroom - node.y) * zoom;
     }
   }
 
@@ -1228,12 +1222,12 @@ export function createDdlReviewViewer(root, {
   function moveDraggedCard(frame) {
     const { id, origin, originPan, x, y, startX, startY, grabX, grabY } = drag;
     const screenX = keepWithinCanvas(origin.x * zoom + originPan.x + x - startX,
-      cardWidth * zoom, frame.width, grabX);
+      origin.width * zoom, frame.width, grabX);
     const screenY = keepWithinCanvas(origin.y * zoom + originPan.y + y - startY,
-      cards.get(id).metrics.height * zoom, frame.height, grabY);
+      origin.height * zoom, frame.height, grabY);
     const position = { x: (screenX - pan.x) / zoom, y: (screenY - pan.y) / zoom };
     placements.set(id, position);
-    layout.nodes.set(id, position);
+    layout.moveTable(id, position);
     const node = cardNodes.get(id);
     node.style.left = position.x + 'px';
     node.style.top = position.y + 'px';
