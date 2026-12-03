@@ -54,6 +54,29 @@ Set `dialect: 'sqlite'` for SQLite/D1 snapshots. Embedded mode fills the host co
 
 Supply `onSelectionChange(ref)` to receive the selected physical table, column, or foreign key. Clearing the selection reports `null`. Save the reference with the DDL revision it belongs to. `viewer.highlightEvidence(ref)` reveals a matching element, including a filtered or folded target, and returns `false` if the current diagram has no unique match. `parseSchema(sql, { dialect })` returns the viewer's tables, foreign keys, diagnostics, and original SQL statement locations without creating a viewer. Use `readTableReferences(sql)` to list the physical tables named by one SELECT statement, including its subqueries.
 
+## Render a diagram in your own interface
+
+Import the engine when your application supplies the table cards, controls, and interactions. It works in Node.js and browsers. The standalone viewer uses the same parser, card layout, and relationship routes.
+
+```js
+import { parseSchema, layoutDiagram } from 'ddl-review-sdk/engine';
+
+const schema = parseSchema(ddlText, { dialect: 'sqlite' });
+const diagram = layoutDiagram(schema);
+for (const table of schema.tables.values()) {
+  const { x, y, width, height } = diagram.nodes.get(table.id);
+  drawTable(table, { x, y, width, height }); // implemented by the host
+}
+for (const edge of schema.edges) {
+  const { d, labels } = diagram.route(edge.id);
+  drawRelationship(edge, d, labels); // SVG path data and endpoint label coordinates
+}
+```
+
+Pass `cards` as a map of table IDs to `{ columns, summaryHeight, external }` to lay out a subset, fold rows (`columns: []`), or account for a measured summary in pixels. `edgeIds` limits the displayed relationships. Restore saved coordinates with the `positions` map or call `diagram.moveTable(id, { x, y })` and read the affected routes again after a drag. The path starts at the referenced key and ends at the referencing key. Use `describeSelection` and `resolveEvidence` to convert between view-local IDs and physical table, column, or foreign-key references.
+
+For direct browser imports, copy `dist-sdk/engine.js` and `dist-sdk/THIRD-PARTY-NOTICES.txt` from a build of the pinned commit. The engine module contains its runtime dependencies.
+
 ## Development
 
 Use Node.js 24 or later.

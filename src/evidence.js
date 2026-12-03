@@ -5,7 +5,9 @@ function sameColumns(columns, expected) {
 
 export function describeSelection(model, selected, edgeId) {
   if (selected) {
-    const table = model.tables.get(selected.id).displayName;
+    const target = model.tables.get(selected.id);
+    if (!target || (selected.column !== undefined && !target.columns.has(selected.column))) return null;
+    const table = target.displayName;
     return selected.column === undefined ? { type: 'table', table } :
       { type: 'column', table, column: selected.column };
   }

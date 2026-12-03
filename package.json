@@ -9,18 +9,23 @@
       "types": "./dist-sdk/index.d.ts",
       "import": "./dist-sdk/index.js"
     },
-    "./style.css": "./dist-sdk/style.css"
+    "./style.css": "./dist-sdk/style.css",
+    "./engine": {
+      "types": "./dist-sdk/engine.d.ts",
+      "import": "./dist-sdk/engine.js"
+    }
   },
   "files": [
     "dist-sdk"
   ],
   "scripts": {
     "dev": "vite",
-    "build": "vite build && vite build --config vite.sdk.config.js && node scripts/copy-assets.mjs --pages",
+    "build": "vite build && npm run build:sdk && node scripts/copy-assets.mjs --pages",
     "preview": "vite preview",
     "test": "node --test test/*.test.js",
     "test:e2e": "playwright test",
-    "prepare": "vite build --config vite.sdk.config.js && node scripts/copy-assets.mjs"
+    "prepare": "npm run build:sdk && node scripts/copy-assets.mjs",
+    "build:sdk": "vite build --config vite.sdk.config.js && vite build --config vite.sdk.config.js --mode engine"
   },
   "engines": {
     "node": ">=24"

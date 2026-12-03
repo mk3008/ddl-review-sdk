@@ -1108,3 +1108,26 @@ test('reports physical selections and reveals the same element from saved eviden
   expect(await page.evaluate(ref => viewer.highlightEvidence(ref), column)).toBe(false);
   expect(await page.evaluate(() => events.at(-1))).toBeNull();
 });
+
+test('the standalone sample draws the exact paths and card positions published by the engine', async ({ page }) => {
+  // The package export is loaded in Node, where browser globals are unavailable.
+  const { parseSchema, layoutDiagram } = await import('ddl-review-sdk/engine');
+  const sql = `CREATE TABLE plant (site int, id int, parent int, PRIMARY KEY (site, id),
+    FOREIGN KEY (site, parent) REFERENCES plant(site, id));
+    CREATE TABLE sample (site int, plant_id int, FOREIGN KEY (site, plant_id) REFERENCES plant(site, id));`;
+  const model = parseSchema(sql);
+  const diagram = layoutDiagram(model);
+  await page.goto('/');
+  await page.locator('input[type=file]').setInputFiles({ name: 'plants.sql', mimeType: 'application/sql', buffer: Buffer.from(sql) });
+  await expect(page.locator('.table-card')).toHaveCount(2);
+  const cards = await page.locator('.table-card').evaluateAll(nodes => nodes.map(card =>
+    [card.dataset.table, parseFloat(card.style.left), parseFloat(card.style.top)]));
+  expect(cards).toEqual([...diagram.nodes].map(([id, node]) => [id, node.x, node.y]));
+  for (const edge of model.edges) {
+    const drawn = page.locator('[data-edge="' + edge.id + '"]');
+    const route = diagram.route(edge.id);
+    await expect(drawn.locator('.edge-line')).toHaveAttribute('d', route.d);
+    expect(await drawn.locator('.edge-label').evaluateAll(labels => labels.map(label =>
+      [Number(label.getAttribute('x')), Number(label.getAttribute('y'))]))).toEqual(route.labels);
+  }
+});

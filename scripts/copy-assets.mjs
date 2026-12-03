@@ -1,7 +1,9 @@
 import { copyFile, readFile, writeFile } from 'node:fs/promises';
 
 const file = path => new URL('../' + path, import.meta.url);
-await copyFile(file('src/index.d.ts'), file('dist-sdk/index.d.ts'));
+for (const name of ['index.d.ts', 'engine.d.ts']) {
+  await copyFile(file('src/' + name), file('dist-sdk/' + name));
+}
 
 const packages = ['rawsql-ts', '@dagrejs/dagre', '@dagrejs/graphlib', 'lucide-static'];
 const licenses = await Promise.all(packages.map(async name =>

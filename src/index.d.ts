@@ -1,59 +1,6 @@
-export interface DdlInput {
-  sql: string;
-  sourceName?: string;
-  dialect?: 'postgresql' | 'sqlite';
-}
-
-export type DiagramEvidence =
-  | { type: 'table'; table: string }
-  | { type: 'column'; table: string; column: string }
-  | { type: 'foreignKey'; table: string; columns: string[]; targetTable: string; targetColumns: string[] };
-
-export interface DdlSource { number: number; line: number; text: string }
-export interface DdlMetadata { localName?: string; comment?: string; subsystem?: string; sample?: unknown }
-export interface SchemaColumn {
-  name: string;
-  type: string;
-  nullable: boolean;
-  primary: boolean;
-  foreign: boolean;
-  meta: DdlMetadata;
-  source: DdlSource;
-  commentSource?: DdlSource;
-}
-export interface SchemaTable {
-  id: string;
-  name: string;
-  displayName: string;
-  schema: string;
-  columns: Map<string, SchemaColumn>;
-  primaryKey: string[];
-  unique: string[][];
-  meta: DdlMetadata;
-  source: DdlSource;
-  sources: DdlSource[];
-  commentSource?: DdlSource;
-  uniquenessIncomplete?: boolean;
-}
-export interface SchemaEdge {
-  id: string;
-  from: string;
-  to: string;
-  fromColumns: string[];
-  toColumns: string[];
-  fromMultiplicity: string;
-  toMultiplicity: string;
-  source: DdlSource;
-}
-
-/** Collects physical SELECT sources as qualified name components, excluding CTE names. */
-export function readTableReferences(sql: string): string[][];
-
-export function parseSchema(sql: string, options?: Pick<DdlInput, 'dialect'>): {
-  tables: Map<string, SchemaTable>;
-  edges: SchemaEdge[];
-  diagnostics: { key: string; source: DdlSource; values: unknown[] }[];
-};
+import type { DdlInput, DiagramEvidence } from './engine.js';
+export type { DdlInput, DiagramEvidence, DdlSource, DdlMetadata, SchemaColumn, SchemaTable, SchemaEdge, SchemaModel } from './engine.js';
+export { parseSchema, readTableReferences } from './engine.js';
 
 export interface ViewerOptions {
   /** Show the file picker. Defaults to true in standalone mode and false in embedded mode. */
